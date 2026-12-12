@@ -11,6 +11,7 @@
 #include "../../openttd.h"
 #include "../../crashlog.h"
 #include "../../core/random_func.hpp"
+#include "../../settings_func.h"
 #include "../../string_func.h"
 
 #include <time.h>
@@ -21,6 +22,7 @@
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_system.h>
 #include <android/log.h>
+#include <jni.h>
 #include <cstdlib>
 #endif
 
@@ -28,6 +30,22 @@
 
 #if defined(__ANDROID__)
 extern "C" SDLMAIN_DECLSPEC int SDLCALL SDL_main(int argc, char *argv[]);
+
+extern std::string _config_file;
+
+/**
+ * Called from MainActivity.onPause().
+ *
+ * OpenTTD only writes openttd.cfg when it shuts down cleanly, but Android stops
+ * or kills the activity without giving the game that chance, so settings made
+ * during a session were lost. At this point SDL has already paused the game
+ * thread, so the configuration can be written directly.
+ */
+extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_MainActivity_nativeSaveConfig(JNIEnv *, jclass)
+{
+	if (_config_file.empty()) return; // Not initialised yet; nothing to save.
+	SaveToConfig();
+}
 #endif
 
 int CDECL main(int argc, char *argv[])

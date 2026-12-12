@@ -44,6 +44,21 @@ public final class MainActivity extends SDLActivity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // Android may stop or kill the process without ever letting the game
+        // reach its normal shutdown path, which is the only place upstream
+        // writes openttd.cfg. Persist the settings while we still can.
+        if (dataDir != null) {
+            try {
+                nativeSaveConfig();
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "Native config save unavailable", e);
+            }
+        }
+    }
+
+    @Override
     public void setOrientationBis(int w, int h, boolean resizable, String hint) {
         // OpenTTD's desktop-style UI is designed for a landscape viewport.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -53,6 +68,9 @@ public final class MainActivity extends SDLActivity {
     protected String[] getLibraries() {
         return new String[]{"SDL3", "main"};
     }
+
+    /** Writes openttd.cfg from the native side; see onPause(). */
+    private static native void nativeSaveConfig();
 
     @Override
     protected String[] getArguments() {
