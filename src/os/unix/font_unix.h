@@ -10,17 +10,23 @@
 #ifndef FONT_UNIX_H
 #define FONT_UNIX_H
 
-#ifdef WITH_FONTCONFIG
+#if defined(WITH_FREETYPE) && (defined(WITH_FONTCONFIG) || defined(__ANDROID__))
 
 #include "../../fontcache.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+#ifdef WITH_FONTCONFIG
 FT_Error GetFontByFaceName(std::string_view font_name, FT_Face *face);
 
 bool FontConfigFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
-
 #endif /* WITH_FONTCONFIG */
+
+#if defined(__ANDROID__)
+bool AndroidFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
+#endif /* __ANDROID__ */
+
+#endif /* WITH_FREETYPE && (WITH_FONTCONFIG || __ANDROID__) */
 
 #endif /* FONT_UNIX_H */

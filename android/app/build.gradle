@@ -1,0 +1,74 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'org.openttd.android'
+    compileSdk = 36
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'org.openttd.android'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 153
+        versionName = '15.3-android'
+    }
+
+    sourceSets.main {
+        jniLibs.srcDirs = ['src/main/jniLibs']
+        assets.srcDirs = ['src/main/assets']
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+tasks.register('prepareOpenTtdAssets') {
+    def outputDir = layout.projectDirectory.dir('src/main/assets/openttd')
+    def abi = providers.gradleProperty('openttdAbi').orElse('arm64-v8a').get()
+    def buildDirName = abi == 'x86_64' ? 'build-android-x86_64-15' : 'build-android-arm64-15'
+    def generatedDir = rootProject.layout.projectDirectory.dir("../../${buildDirName}")
+    def sourceRoot = rootProject.layout.projectDirectory.dir('..')
+
+    inputs.dir(sourceRoot.dir('bin/ai'))
+    inputs.dir(sourceRoot.dir('bin/game'))
+    inputs.dir(generatedDir.dir('baseset'))
+    inputs.dir(generatedDir.dir('lang'))
+    outputs.dir(outputDir)
+
+    doLast {
+        def out = outputDir.asFile
+        out.mkdirs()
+        def copyTree = { File src, String dest ->
+            if (!src.directory) return
+            project.copy {
+                from src
+                into new File(out, dest)
+            }
+        }
+        copyTree(generatedDir.dir('baseset').asFile, 'baseset')
+        copyTree(generatedDir.dir('lang').asFile, 'lang')
+        copyTree(sourceRoot.dir('bin/ai').asFile, 'ai')
+        copyTree(sourceRoot.dir('bin/game').asFile, 'game')
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'prepareOpenTtdAssets'
+}

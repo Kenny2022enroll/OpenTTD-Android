@@ -24,6 +24,7 @@ endif()
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake")
 set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15)
+set(OPENTTD_REVISION_OVERRIDE "" CACHE STRING "Report this exact official revision for network compatibility")
 
 # Use GNUInstallDirs to allow customisation
 # but set our own default data and bin dir
@@ -74,6 +75,7 @@ add_custom_target(find_version
                 -DCPACK_BINARY_DIR=${CMAKE_BINARY_DIR}
                 -DREV_MAJOR=${PROJECT_VERSION_MAJOR}
                 -DREV_MINOR=${PROJECT_VERSION_MINOR}
+                -DREV_VERSION_OVERRIDE=${OPENTTD_REVISION_OVERRIDE}
                 -DWINDOWS=${WIN32}
                 -P "${CMAKE_SOURCE_DIR}/cmake/scripts/FindVersion.cmake"
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -142,13 +144,45 @@ if(NOT OPTION_DEDICATED)
         find_package(Allegro)
         if(NOT APPLE)
             find_package(Freetype)
-            find_package(SDL2)
+            if(ANDROID)
+                set(ANDROID_FREETYPE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android/freetype" CACHE PATH "Optional FreeType source tree for Android")
+                if(NOT Freetype_FOUND AND EXISTS "${ANDROID_FREETYPE_SOURCE_DIR}/CMakeLists.txt")
+                    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+                    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+                    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+                    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+                    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+                    add_subdirectory("${ANDROID_FREETYPE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/freetype")
+                    add_library(Freetype::Freetype ALIAS freetype)
+                    set(Freetype_FOUND TRUE)
+                    set(FREETYPE_FOUND TRUE)
+                endif()
+
+                set(ANDROID_SDL2_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android/SDL2" CACHE PATH "Path to the SDL2 source tree for Android")
+                if(NOT TARGET SDL2::SDL2)
+                    if(NOT EXISTS "${ANDROID_SDL2_SOURCE_DIR}/CMakeLists.txt")
+                        message(FATAL_ERROR "ANDROID_SDL2_SOURCE_DIR must point to an SDL2 source tree")
+                    endif()
+                    set(SDL_SHARED ON CACHE BOOL "Build SDL2 shared library" FORCE)
+                    set(SDL_STATIC OFF CACHE BOOL "Build SDL2 static library" FORCE)
+                    set(SDL_TEST OFF CACHE BOOL "Do not build SDL2 test library" FORCE)
+                    set(SDL_TESTS OFF CACHE BOOL "Do not build SDL2 tests" FORCE)
+                    add_subdirectory("${ANDROID_SDL2_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/sdl2")
+                endif()
+                set(SDL2_FOUND TRUE)
+            else()
+                find_package(SDL2)
+            endif()
             find_package(Fluidsynth)
             if(Freetype_FOUND)
                 find_package(Fontconfig)
             endif()
             find_package(Harfbuzz)
-            find_package(ICU OPTIONAL_COMPONENTS i18n uc)
+            if(NOT ANDROID)
+                # The bundled FindICU uses host pkg-config results; Android
+                # uses FreeType's fallback path and has no ICU libraries.
+                find_package(ICU OPTIONAL_COMPONENTS i18n uc)
+            endif()
         endif()
     endif()
     find_package(OpusFile)
@@ -237,9 +271,18 @@ include_directories(${CMAKE_SOURCE_DIR}/src/3rdparty/squirrel/include)
 include(MSVCFilters)
 
 add_library(openttd_lib OBJECT ${GENERATED_SOURCE_FILES})
-add_executable(openttd WIN32)
+if(ANDROID)
+    add_library(openttd SHARED)
+else()
+    add_executable(openttd WIN32)
+endif()
 add_executable(openttd_test)
-set_target_properties(openttd PROPERTIES OUTPUT_NAME "${BINARY_NAME}")
+if(ANDROID)
+    set_target_properties(openttd PROPERTIES OUTPUT_NAME "main")
+    set_target_properties(openttd_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+else()
+    set_target_properties(openttd PROPERTIES OUTPUT_NAME "${BINARY_NAME}")
+endif()
 # All other files are added via target_sources()
 
 if(MSVC)
@@ -284,11 +327,14 @@ target_link_libraries(openttd
 
 target_link_libraries(openttd_test PRIVATE openttd_lib)
 if(ANDROID)
+    target_link_libraries(openttd_lib log android)
     target_link_libraries(openttd_test PRIVATE log)
 endif()
 
-include(Catch)
-catch_discover_tests(openttd_test)
+if(NOT ANDROID)
+    include(Catch)
+    catch_discover_tests(openttd_test)
+endif()
 
 if(HAIKU)
     target_link_libraries(openttd_lib "be" "network" "midi")

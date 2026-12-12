@@ -277,6 +277,9 @@ public:
 #ifdef WITH_FONTCONFIG
 		if (FontConfigFindFallbackFont(settings, language_isocode, callback)) return true;
 #endif /* WITH_FONTCONFIG */
+#ifdef __ANDROID__
+		if (AndroidFindFallbackFont(settings, language_isocode, callback)) return true;
+#endif /* __ANDROID__ */
 
 		return false;
 	}

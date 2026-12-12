@@ -1282,6 +1282,14 @@ bool NetworkValidateClientName(std::string &client_name)
  */
 bool NetworkValidateOurClientName()
 {
+#if defined(__ANDROID__)
+	/* The scan-completion callback reloads the config, which can clear a
+	 * startup default on a fresh install. Ensure direct-join still has a
+	 * valid name; players can change it later in the multiplayer settings. */
+	if (_settings_client.network.client_name.empty()) {
+		_settings_client.network.client_name = "Android Player";
+	}
+#endif
 	return NetworkValidateClientName(_settings_client.network.client_name);
 }
 
