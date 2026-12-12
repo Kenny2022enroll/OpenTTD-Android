@@ -76,6 +76,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/opengfx"
           unzip -q "$RUNNER_TEMP/opengfx.zip" -d "$RUNNER_TEMP/opengfx"
           tar -xf "$RUNNER_TEMP/opengfx/opengfx-8.0.tar" -C "$RUNNER_TEMP/opengfx" --strip-components=1
+          mkdir -p android/app/src/main/assets/openttd/baseset
           cp "$RUNNER_TEMP"/opengfx/*.grf "$RUNNER_TEMP"/opengfx/opengfx.obg \
              android/app/src/main/assets/openttd/baseset/
           ls android/app/src/main/assets/openttd/baseset/*.grf | wc -l
