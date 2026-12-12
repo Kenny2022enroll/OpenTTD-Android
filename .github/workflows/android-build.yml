@@ -67,6 +67,19 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - name: Fetch OpenGFX base graphics
+        run: |
+          set -euo pipefail
+          curl -sSL --fail -o "$RUNNER_TEMP/opengfx.zip" \
+            https://cdn.openttd.org/opengfx-releases/8.0/opengfx-8.0-all.zip
+          echo "43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be  $RUNNER_TEMP/opengfx.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/opengfx"
+          unzip -q "$RUNNER_TEMP/opengfx.zip" -d "$RUNNER_TEMP/opengfx"
+          tar -xf "$RUNNER_TEMP/opengfx/opengfx-8.0.tar" -C "$RUNNER_TEMP/opengfx" --strip-components=1
+          cp "$RUNNER_TEMP"/opengfx/*.grf "$RUNNER_TEMP"/opengfx/opengfx.obg \
+             android/app/src/main/assets/openttd/baseset/
+          ls android/app/src/main/assets/openttd/baseset/*.grf | wc -l
+
       - name: Fetch SDL3 and FreeType
         run: |
           set -euo pipefail
