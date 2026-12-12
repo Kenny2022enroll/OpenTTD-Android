@@ -345,6 +345,9 @@ static constexpr SDLVkMapping _vk_mapping[] = {
 	{ SDLK_DELETE, WKC_DELETE, true },
 
 	{ SDLK_ESCAPE, WKC_ESC, true },
+#if defined(__ANDROID__)
+	{ SDLK_AC_BACK, WKC_ESC, true },
+#endif
 	{ SDLK_PAUSE, WKC_PAUSE, true },
 	{ SDLK_BACKSPACE, WKC_BACKSPACE, true },
 

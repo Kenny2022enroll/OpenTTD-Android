@@ -21,6 +21,10 @@
 
 #include "3rdparty/fmt/chrono.h"
 
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
+
 #include "network/network_admin.h"
 
 #include "safeguards.h"
@@ -102,6 +106,10 @@ void DebugPrint(Facility facility, Severity severity, std::string &&message)
 #endif
 	} else {
 		fmt::print(stderr, "{}dbg: [{}:{}] {}\n", GetLogPrefix(true), _debug_facilities[facility], severity, message);
+#if defined(__ANDROID__)
+		__android_log_print(ANDROID_LOG_INFO, "OpenTTD", "dbg: [%s:%d] %s",
+				std::string{_debug_facilities[facility]}.c_str(), static_cast<int>(severity), message.c_str());
+#endif
 
 		if (_debug_remote_console.load()) {
 			/* Only add to the queue when there is at least one consumer of the data. */

@@ -16,10 +16,33 @@
 #include <time.h>
 #include <signal.h>
 
+#if defined(__ANDROID__)
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <SDL3/SDL_system.h>
+#include <android/log.h>
+#include <cstdlib>
+#endif
+
 #include "../../safeguards.h"
+
+#if defined(__ANDROID__)
+extern "C" SDLMAIN_DECLSPEC int SDLCALL SDL_main(int argc, char *argv[]);
+#endif
 
 int CDECL main(int argc, char *argv[])
 {
+#if defined(__ANDROID__)
+	const char *android_home = SDL_GetAndroidInternalStoragePath();
+	if (android_home != nullptr) {
+		setenv("HOME", android_home, 1);
+		__android_log_print(ANDROID_LOG_INFO, "OpenTTD", "SDL_main: HOME=%s", android_home);
+	} else {
+		__android_log_write(ANDROID_LOG_ERROR, "OpenTTD", "SDL_main: failed to get Android internal storage path");
+	}
+	__android_log_print(ANDROID_LOG_INFO, "OpenTTD", "SDL_main: argc=%d", argc);
+#endif
+
 	/* Make sure our arguments contain only valid UTF-8 characters. */
 	std::vector<std::string_view> params;
 	for (int i = 0; i < argc; ++i) {

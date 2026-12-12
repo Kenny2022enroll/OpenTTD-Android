@@ -6,3 +6,11 @@ docs/gamedocs/*
 docs/source/*
 /out
 /vcpkg_installed
+
+# Android port build outputs and generated data
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/app/src/main/jniLibs/
+/android/app/src/main/assets/openttd/

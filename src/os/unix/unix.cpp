@@ -23,6 +23,11 @@
 
 #ifdef WITH_SDL3
 #include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_misc.h>
+#endif
+
+#if defined(__ANDROID__)
+#include <android/log.h>
 #endif
 
 #ifdef WITH_ICONV
@@ -186,12 +191,18 @@ std::string FS2OTTD(std::string_view name)
 
 void ShowInfoI(std::string_view str)
 {
+#if defined(__ANDROID__)
+	__android_log_write(ANDROID_LOG_INFO, "OpenTTD", std::string{str}.c_str());
+#endif
 	fmt::print(stderr, "{}\n", str);
 }
 
 #if !defined(__APPLE__)
 void ShowOSErrorBox(std::string_view buf, bool)
 {
+#if defined(__ANDROID__)
+	__android_log_write(ANDROID_LOG_ERROR, "OpenTTD", std::string{buf}.c_str());
+#endif
 	/* All unix systems, except OSX. Only use escape codes on a TTY. */
 	if (isatty(fileno(stderr))) {
 		fmt::print(stderr, "\033[1;31mError: {}\033[0;39m\n", buf);
@@ -225,6 +236,17 @@ void OSOpenBrowser(const std::string &url)
 {
 	/* Implementation in pre.js */
 	EM_ASM({ if (window["openttd_open_url"]) window.openttd_open_url($0, $1) }, url.data(), url.size());
+}
+#elif defined(__ANDROID__)
+void OSOpenBrowser(const std::string &url)
+{
+#ifdef WITH_SDL3
+	if (!SDL_OpenURL(url.c_str())) {
+		Debug(Facility::Misc, Severity::Critical, "Failed to open url: {}", url);
+	}
+#else
+	Debug(Facility::Misc, Severity::Critical, "Failed to open url: {}", url);
+#endif
 }
 #elif !defined( __APPLE__)
 void OSOpenBrowser(const std::string &url)
