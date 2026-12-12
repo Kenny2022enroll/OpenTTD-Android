@@ -138,5 +138,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
             --title "OpenTTD Android $GITHUB_REF_NAME" \
             --generate-notes
