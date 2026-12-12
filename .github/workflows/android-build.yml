@@ -1,0 +1,127 @@
+name: Android build
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/android-build.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/android-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: 28.2.13676358
+  SDL_REF: release-3.2.30
+  # FreeType 2.15.0 development snapshot used for the validated build.
+  FREETYPE_REF: cee8c45a74ccf249caad9d926d0d8f11e283f5c8
+  BUILD_JOBS: 4
+
+jobs:
+  build:
+    name: Build APK (arm64-v8a, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >-
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
+            cmake;3.22.1
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Fetch SDL3 and FreeType
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deps"
+          git clone --depth 1 --branch "$SDL_REF" \
+            https://github.com/libsdl-org/SDL "$RUNNER_TEMP/deps/SDL"
+          git init -q "$RUNNER_TEMP/deps/freetype"
+          git -C "$RUNNER_TEMP/deps/freetype" remote add origin https://github.com/freetype/freetype
+          git -C "$RUNNER_TEMP/deps/freetype" fetch -q --depth 1 origin "$FREETYPE_REF"
+          git -C "$RUNNER_TEMP/deps/freetype" checkout -q FETCH_HEAD
+
+      - name: Build host tools and APK
+        env:
+          SDL3_SOURCE_DIR: ${{ runner.temp }}/deps/SDL
+          FREETYPE_SOURCE_DIR: ${{ runner.temp }}/deps/freetype
+          OPENTTD_ANDROID_ABI: both
+        run: ./android/build-apk.sh
+
+      - name: Inspect APK
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | head -n 5
+          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|x86_64)/' || { echo 'missing native libraries'; exit 1; }
+          unzip -t "$APK" > /dev/null
+          mkdir -p dist
+          cp "$APK" "dist/OpenTTD-${GITHUB_REF_NAME//\//-}-debug.apk"
+          cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openttd-android-apk
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Attach APK to release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: openttd-android-apk
+          path: dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/SHA256SUMS.txt \
+            --title "OpenTTD Android $GITHUB_REF_NAME" \
+            --generate-notes
