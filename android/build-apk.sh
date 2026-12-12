@@ -9,6 +9,8 @@
 #   OPENTTD_ANDROID_ABI=arm64-v8a|x86_64|both (default: arm64-v8a)
 #   SDL3_SOURCE_DIR=/path/to/SDL (default: ../../SDL next to this repository)
 #   FREETYPE_SOURCE_DIR=/path/to/freetype (optional; default: ../../freetype)
+#   LIBLZMA_SOURCE_DIR=/path/to/xz (optional; needed to load network maps from
+#     servers that compress them with lzma)
 #   HOST_BUILD_DIR=/path/to/host-tools (default: ../build-host)
 set -euo pipefail
 
@@ -18,6 +20,7 @@ WORKSPACE_DIR="$(cd "${SOURCE_DIR}/.." && pwd)"
 ABI="${OPENTTD_ANDROID_ABI:-arm64-v8a}"
 SDL3_SOURCE_DIR="${SDL3_SOURCE_DIR:-${WORKSPACE_DIR}/SDL}"
 FREETYPE_SOURCE_DIR="${FREETYPE_SOURCE_DIR:-${WORKSPACE_DIR}/freetype}"
+LIBLZMA_SOURCE_DIR="${LIBLZMA_SOURCE_DIR:-${WORKSPACE_DIR}/xz}"
 HOST_BUILD_DIR="${HOST_BUILD_DIR:-${WORKSPACE_DIR}/build-host}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 NDK="${SDK}/ndk/28.2.13676358"
@@ -56,6 +59,31 @@ build_abi() {
     esac
 
     local build_dir="${WORKSPACE_DIR}/${build_name}"
+
+    # Network games send the map as a savegame, and servers pick the best
+    # available compression for that. Desktop builds have liblzma, so without it
+    # the client cannot load their maps. Build a static liblzma for Android.
+    local lzma_args=()
+    if [[ -n "${LIBLZMA_SOURCE_DIR:-}" && -f "${LIBLZMA_SOURCE_DIR}/CMakeLists.txt" ]]; then
+        local lzma_build="${build_dir}-liblzma"
+        cmake -S "${LIBLZMA_SOURCE_DIR}" -B "${lzma_build}" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN}" \
+            -DANDROID_ABI="${android_abi}" \
+            -DANDROID_PLATFORM=android-24 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBUILD_TESTING=OFF
+        cmake --build "${lzma_build}" --target liblzma -j"${BUILD_JOBS:-2}"
+        lzma_args+=(
+            "-DLIBLZMA_INCLUDE_DIR=${LIBLZMA_SOURCE_DIR}/src/liblzma/api"
+            "-DLIBLZMA_LIBRARY=${lzma_build}/liblzma.a"
+        )
+    else
+        echo "WARNING: LIBLZMA_SOURCE_DIR not set; network games with servers that" >&2
+        echo "         compress maps with lzma will fail to load." >&2
+    fi
+
     cmake -S "${SOURCE_DIR}" -B "${build_dir}" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN}" \
         -DANDROID_ABI="${android_abi}" \
@@ -66,7 +94,8 @@ build_abi() {
         -DANDROID_FREETYPE_SOURCE_DIR="${FREETYPE_SOURCE_DIR}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DOPTION_USE_ASSERTS=OFF \
-        -DOPTION_INSTALL_FHS=OFF
+        -DOPTION_INSTALL_FHS=OFF \
+        "${lzma_args[@]}"
     cmake --build "${build_dir}" --target openttd -j"${BUILD_JOBS:-2}"
 
     local jni_dir="${ANDROID_DIR}/app/src/main/jniLibs/${android_abi}"

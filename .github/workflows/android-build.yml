@@ -31,6 +31,7 @@ env:
   SDL_REF: release-3.2.30
   # FreeType 2.15.0 development snapshot used for the validated build.
   FREETYPE_REF: cee8c45a74ccf249caad9d926d0d8f11e283f5c8
+  LZMA_REF: v5.6.4
   BUILD_JOBS: 4
 
 jobs:
@@ -91,11 +92,14 @@ jobs:
           git -C "$RUNNER_TEMP/deps/freetype" remote add origin https://github.com/freetype/freetype
           git -C "$RUNNER_TEMP/deps/freetype" fetch -q --depth 1 origin "$FREETYPE_REF"
           git -C "$RUNNER_TEMP/deps/freetype" checkout -q FETCH_HEAD
+          git clone -q --depth 1 --branch "$LZMA_REF" \
+            https://github.com/tukaani-project/xz "$RUNNER_TEMP/deps/xz"
 
       - name: Build host tools and APK
         env:
           SDL3_SOURCE_DIR: ${{ runner.temp }}/deps/SDL
           FREETYPE_SOURCE_DIR: ${{ runner.temp }}/deps/freetype
+          LIBLZMA_SOURCE_DIR: ${{ runner.temp }}/deps/xz
           OPENTTD_ANDROID_ABI: both
         run: ./android/build-apk.sh
 
