@@ -19,11 +19,14 @@
 #include "../fileio_func.h"
 #include "../framerate_type.h"
 #include "../window_func.h"
+#include "../window_gui.h"
+#include "../viewport_func.h"
 #include "sdl3_v.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_video.h>
+#include <cmath>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
 #	include <emscripten/html5.h>
@@ -450,11 +453,320 @@ static uint ConvertSdlKeycodeIntoMy(SDL_Keycode kc)
 	return key;
 }
 
+#if defined(__ANDROID__)
+/**
+ * Android touch input is translated into the mouse events the rest of the game
+ * already understands. SDL's own touch-to-mouse synthesis only produces left
+ * button events, which cannot scroll a viewport and cannot zoom.
+ *
+ * Gestures:
+ *  - tap: left click
+ *  - long press: right click
+ *  - drag started inside a viewport: right button drag, scrolling the map
+ *  - drag started outside a viewport: left button drag, for sliders and windows
+ *  - two fingers: drag to scroll the map and pinch to zoom; a two finger tap
+ *    is a right click
+ */
+namespace {
+
+constexpr float TOUCH_DRAG_THRESHOLD = 12.0f;  ///< Movement in pixels before a touch counts as a drag.
+constexpr float TOUCH_PINCH_STEP = 60.0f;      ///< Pinch distance change in pixels per zoom step.
+constexpr uint32_t TOUCH_LONG_PRESS_MS = 450;  ///< Time a touch must be held to become a right click.
+
+/** A finger that is currently on the screen. */
+struct TouchFinger {
+	SDL_FingerID id;
+	float x; ///< Position in window coordinates.
+	float y;
+};
+
+/** State of the gesture that is currently being performed. */
+struct TouchGesture {
+	TouchFinger fingers[2];
+	int count = 0;
+
+	float start_x = 0; ///< Where the gesture started.
+	float start_y = 0;
+	float last_x = 0; ///< Last known position of the gesture.
+	float last_y = 0;
+	uint64_t start_time = 0;
+
+	bool start_on_viewport = false; ///< The gesture started inside a viewport.
+	bool dragging = false;          ///< The touch moved far enough to be a drag.
+	bool panning = false;           ///< The drag scrolls a viewport, so it uses the right button.
+	bool button_down = false;       ///< A synthetic mouse button is currently held.
+	uint8_t button = SDL_BUTTON_LEFT; ///< The synthetic mouse button that is held.
+
+	bool multi = false;     ///< A second finger joined the gesture.
+	bool multi_pan = false; ///< The two finger gesture drags the map.
+	bool pinched = false;   ///< The two finger gesture zoomed.
+	float multi_x = 0;      ///< Centroid of both fingers when the second one landed.
+	float multi_y = 0;
+	float pinch_distance = 0;
+	float pinch_remainder = 0;
+};
+
+TouchGesture _touch;
+
+/**
+ * Check whether a position is inside a viewport, in which case dragging should
+ * scroll the map instead of dragging a widget.
+ */
+bool IsTouchOnViewport(float x, float y)
+{
+	const Window *w = FindWindowFromPt(static_cast<int>(x), static_cast<int>(y));
+	return w != nullptr && IsPtInWindowViewport(w, static_cast<int>(x), static_cast<int>(y)) != nullptr;
+}
+
+void PushMouseMotion(float x, float y)
+{
+	SDL_Event ev{};
+	ev.type = SDL_EVENT_MOUSE_MOTION;
+	ev.motion.which = 1;
+	ev.motion.x = x;
+	ev.motion.y = y;
+	SDL_PushEvent(&ev);
+}
+
+void PushMouseButton(float x, float y, uint8_t button, bool down)
+{
+	SDL_Event ev{};
+	ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	ev.button.which = 1;
+	ev.button.button = button;
+	ev.button.down = down;
+	ev.button.clicks = 1;
+	ev.button.x = x;
+	ev.button.y = y;
+	SDL_PushEvent(&ev);
+}
+
+void PushMouseWheel(float x, float y, float steps)
+{
+	SDL_Event ev{};
+	ev.type = SDL_EVENT_MOUSE_WHEEL;
+	ev.wheel.which = 1;
+	ev.wheel.y = steps;
+	ev.wheel.mouse_x = x;
+	ev.wheel.mouse_y = y;
+	SDL_PushEvent(&ev);
+}
+
+/** Push a synthetic click of the given button at the given position. */
+void PushMouseClick(float x, float y, uint8_t button)
+{
+	PushMouseMotion(x, y);
+	PushMouseButton(x, y, button, true);
+	PushMouseButton(x, y, button, false);
+}
+
+/** Finish the current gesture, emitting the remaining click or button release. */
+void FinishTouchGesture()
+{
+	if (_touch.button_down) {
+		PushMouseMotion(_touch.last_x, _touch.last_y);
+		PushMouseButton(_touch.last_x, _touch.last_y, _touch.button, false);
+	} else if (!_touch.multi) {
+		const bool long_press = SDL_GetTicks() - _touch.start_time >= TOUCH_LONG_PRESS_MS;
+		PushMouseClick(_touch.start_x, _touch.start_y, long_press ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT);
+	} else if (!_touch.multi_pan && !_touch.pinched) {
+		/* A two finger tap without movement is a right click. */
+		PushMouseClick(_touch.start_x, _touch.start_y, SDL_BUTTON_RIGHT);
+	}
+
+	_touch = TouchGesture{};
+}
+
+/** Remember where the remaining finger is, so it can start a new gesture. */
+void RestartTouchGestureAt(float x, float y)
+{
+	_touch.start_x = x;
+	_touch.start_y = y;
+	_touch.last_x = x;
+	_touch.last_y = y;
+	_touch.start_time = SDL_GetTicks();
+	_touch.start_on_viewport = IsTouchOnViewport(x, y);
+	_touch.dragging = false;
+	_touch.panning = false;
+	_touch.multi = false;
+	_touch.multi_pan = false;
+	_touch.pinched = false;
+	_touch.pinch_remainder = 0;
+}
+
+/**
+ * Translate a touch event into mouse events.
+ * @param window The window the touches happen in.
+ * @param ev The touch event.
+ */
+void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
+{
+	int width = 0;
+	int height = 0;
+	if (!SDL_GetWindowSizeInPixels(window, &width, &height) || width <= 0 || height <= 0) return;
+
+	const float scale_x = static_cast<float>(width);
+	const float scale_y = static_cast<float>(height);
+
+	switch (ev.type) {
+		case SDL_EVENT_FINGER_DOWN: {
+			if (_touch.count >= 2) break;
+
+			const float x = ev.tfinger.x * scale_x;
+			const float y = ev.tfinger.y * scale_y;
+			if (_touch.count == 0) {
+				_touch = TouchGesture{};
+				_touch.start_x = x;
+				_touch.start_y = y;
+				_touch.last_x = x;
+				_touch.last_y = y;
+				_touch.start_time = SDL_GetTicks();
+				_touch.start_on_viewport = IsTouchOnViewport(x, y);
+			}
+
+			_touch.fingers[_touch.count].id = ev.tfinger.fingerID;
+			_touch.fingers[_touch.count].x = x;
+			_touch.fingers[_touch.count].y = y;
+			++_touch.count;
+
+			if (_touch.count == 2) {
+				_touch.multi = true;
+				_touch.multi_pan = false;
+				_touch.pinched = false;
+				_touch.multi_x = (x + _touch.fingers[0].x) / 2;
+				_touch.multi_y = (y + _touch.fingers[0].y) / 2;
+				_touch.pinch_distance = std::hypot(x - _touch.fingers[0].x, y - _touch.fingers[0].y);
+				_touch.pinch_remainder = 0;
+			}
+			break;
+		}
+
+		case SDL_EVENT_FINGER_MOTION: {
+			int index = -1;
+			for (int i = 0; i < _touch.count; i++) {
+				if (_touch.fingers[i].id == ev.tfinger.fingerID) {
+					index = i;
+					break;
+				}
+			}
+			if (index < 0) break;
+
+			_touch.fingers[index].x = ev.tfinger.x * scale_x;
+			_touch.fingers[index].y = ev.tfinger.y * scale_y;
+
+			if (_touch.count == 1) {
+				const float x = _touch.fingers[0].x;
+				const float y = _touch.fingers[0].y;
+
+				if (!_touch.dragging) {
+					const float dx = x - _touch.start_x;
+					const float dy = y - _touch.start_y;
+					if (dx * dx + dy * dy >= TOUCH_DRAG_THRESHOLD * TOUCH_DRAG_THRESHOLD) {
+						_touch.dragging = true;
+						_touch.panning = _touch.start_on_viewport;
+						_touch.button = _touch.panning ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+						PushMouseMotion(_touch.start_x, _touch.start_y);
+						PushMouseButton(_touch.start_x, _touch.start_y, _touch.button, true);
+						_touch.button_down = true;
+					}
+				}
+
+				if (_touch.dragging) PushMouseMotion(x, y);
+				_touch.last_x = x;
+				_touch.last_y = y;
+			} else if (_touch.count >= 2) {
+				const TouchFinger &a = _touch.fingers[0];
+				const TouchFinger &b = _touch.fingers[1];
+				const float cx = (a.x + b.x) / 2;
+				const float cy = (a.y + b.y) / 2;
+
+				if (!_touch.multi_pan) {
+					const float dx = cx - _touch.multi_x;
+					const float dy = cy - _touch.multi_y;
+					if (dx * dx + dy * dy >= TOUCH_DRAG_THRESHOLD * TOUCH_DRAG_THRESHOLD) {
+						_touch.multi_pan = true;
+						PushMouseMotion(_touch.multi_x, _touch.multi_y);
+						PushMouseButton(_touch.multi_x, _touch.multi_y, SDL_BUTTON_RIGHT, true);
+						_touch.button_down = true;
+						_touch.button = SDL_BUTTON_RIGHT;
+					}
+				}
+				if (_touch.multi_pan) PushMouseMotion(cx, cy);
+				_touch.last_x = cx;
+				_touch.last_y = cy;
+
+				const float distance = std::hypot(b.x - a.x, b.y - a.y);
+				_touch.pinch_remainder += distance - _touch.pinch_distance;
+				_touch.pinch_distance = distance;
+				while (_touch.pinch_remainder >= TOUCH_PINCH_STEP) {
+					PushMouseWheel(cx, cy, 1.0f);
+					_touch.pinch_remainder -= TOUCH_PINCH_STEP;
+					_touch.pinched = true;
+				}
+				while (_touch.pinch_remainder <= -TOUCH_PINCH_STEP) {
+					PushMouseWheel(cx, cy, -1.0f);
+					_touch.pinch_remainder += TOUCH_PINCH_STEP;
+					_touch.pinched = true;
+				}
+			}
+			break;
+		}
+
+		case SDL_EVENT_FINGER_UP:
+		case SDL_EVENT_FINGER_CANCELED: {
+			int index = -1;
+			for (int i = 0; i < _touch.count; i++) {
+				if (_touch.fingers[i].id == ev.tfinger.fingerID) {
+					index = i;
+					break;
+				}
+			}
+			if (index < 0) break;
+
+			for (int i = index; i + 1 < _touch.count; i++) {
+				_touch.fingers[i] = _touch.fingers[i + 1];
+			}
+			--_touch.count;
+
+			if (_touch.count == 0) {
+				FinishTouchGesture();
+			} else if (_touch.count == 1) {
+				/* The second finger left; stop any pan and let the remaining finger
+				 * start a fresh gesture. */
+				if (_touch.button_down) {
+					PushMouseMotion(_touch.last_x, _touch.last_y);
+					PushMouseButton(_touch.last_x, _touch.last_y, _touch.button, false);
+					_touch.button_down = false;
+				}
+				_touch.last_x = _touch.fingers[0].x;
+				_touch.last_y = _touch.fingers[0].y;
+				RestartTouchGestureAt(_touch.fingers[0].x, _touch.fingers[0].y);
+			}
+			break;
+		}
+
+		default: break;
+	}
+}
+
+} // namespace
+#endif /* __ANDROID__ */
+
 bool VideoDriver_SDL_Base::PollEvent()
 {
 	SDL_Event ev;
 
 	if (!SDL_PollEvent(&ev)) return false;
+
+#if defined(__ANDROID__)
+	/* Touch input is translated into mouse and wheel events; see HandleTouchEvent(). */
+	if (ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION ||
+			ev.type == SDL_EVENT_FINGER_UP || ev.type == SDL_EVENT_FINGER_CANCELED) {
+		HandleTouchEvent(this->sdl_window, ev);
+		return true;
+	}
+#endif
+
 
 	switch (ev.type) {
 		case SDL_EVENT_MOUSE_MOTION: {
@@ -634,6 +946,12 @@ static std::optional<std::string_view> InitializeSDL()
 
 #ifdef SDL_HINT_APP_NAME
 	SDL_SetHint(SDL_HINT_APP_NAME, "OpenTTD");
+#endif
+
+#if defined(__ANDROID__)
+	/* Touch gestures are translated into mouse events ourselves; SDL's synthetic
+	 * left button events would fight with that. */
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #endif
 
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return SDL_GetError();

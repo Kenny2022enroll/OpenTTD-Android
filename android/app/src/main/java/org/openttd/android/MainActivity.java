@@ -58,7 +58,31 @@ public final class MainActivity extends SDLActivity {
     protected String[] getArguments() {
         // With an explicit config file, OpenTTD treats its parent as the
         // working directory and keeps all user data beside it.
-        return new String[]{"-c", new File(dataDir, "openttd.cfg").getAbsolutePath()};
+        java.util.List<String> args = new java.util.ArrayList<>();
+        args.add("-c");
+        args.add(new File(dataDir, "openttd.cfg").getAbsolutePath());
+
+        String extra = getIntent().getStringExtra("openttd_args");
+        if (extra == null || extra.trim().isEmpty()) {
+            extra = readLaunchArguments();
+        }
+        if (extra != null && !extra.trim().isEmpty()) {
+            for (String arg : extra.trim().split("\\s+")) args.add(arg);
+        }
+        return args.toArray(new String[0]);
+    }
+
+    /** Read extra startup arguments, used for debugging on devices without a keyboard. */
+    private String readLaunchArguments() {
+        File file = new File(dataDir, "launch-args.txt");
+        if (!file.isFile()) return null;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[512];
+            int count = in.read(buffer);
+            return count <= 0 ? null : new String(buffer, 0, count, "UTF-8");
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void prepareGameData() throws IOException {

@@ -29,6 +29,17 @@ if [[ ! -f "${CMAKE_TOOLCHAIN}" ]]; then
     exit 1
 fi
 
+# OpenTTD refuses network games unless both sides report the same revision, and a
+# dirty working tree adds a "modified" marker to the revision. Warning about it
+# here saves a lot of confusion when testing multiplayer against a Mac or PC.
+if command -v git >/dev/null 2>&1 && git -C "${SOURCE_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
+    if ! git -C "${SOURCE_DIR}" diff --quiet HEAD -- 2>/dev/null; then
+        echo "WARNING: ${SOURCE_DIR} has uncommitted changes." >&2
+        echo "         This build reports a modified revision and cannot join servers" >&2
+        echo "         built from clean source." >&2
+    fi
+fi
+
 if [[ ! -x "${HOST_BUILD_DIR}/strgen" && ! -x "${HOST_BUILD_DIR}/src/strgen/strgen" ]]; then
     cmake -S "${SOURCE_DIR}" -B "${HOST_BUILD_DIR}" -G Ninja \
         -DOPTION_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
