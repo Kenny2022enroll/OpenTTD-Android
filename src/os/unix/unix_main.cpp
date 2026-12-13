@@ -33,12 +33,24 @@ extern "C" SDLMAIN_DECLSPEC int SDLCALL SDL_main(int argc, char *argv[]);
 
 extern std::string _config_file;
 
+#if defined(WITH_SDL2)
+void AndroidSetMouseConnected(bool connected);
+#endif
+
 /** Called from MainActivity.onPause(); upstream normally saves only on exit. */
 extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_MainActivity_nativeSaveConfig(JNIEnv *, jclass)
 {
 	if (_config_file.empty()) return; // Not initialised yet; nothing to save.
 	SaveToConfig();
 }
+
+#if defined(WITH_SDL2)
+/** Called from MainActivity when the set of physical mouse devices changes. */
+extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_MainActivity_nativeSetMouseConnected(JNIEnv *, jclass, jboolean connected)
+{
+	AndroidSetMouseConnected(connected == JNI_TRUE);
+}
+#endif
 #endif
 
 int CDECL main(int argc, char *argv[])

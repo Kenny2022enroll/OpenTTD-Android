@@ -1,9 +1,12 @@
 package org.openttd.android;
 
+import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.AssetManager;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.InputDevice;
 
 import org.libsdl.app.SDLActivity;
 
@@ -28,6 +31,26 @@ public final class MainActivity extends SDLActivity {
     private static final int DATA_VERSION = 15;
 
     private File dataDir;
+    private InputManager inputManager;
+    private boolean mouseConnected;
+
+    private final InputManager.InputDeviceListener inputDeviceListener =
+            new InputManager.InputDeviceListener() {
+                @Override
+                public void onInputDeviceAdded(int deviceId) {
+                    updateMouseConnected();
+                }
+
+                @Override
+                public void onInputDeviceRemoved(int deviceId) {
+                    updateMouseConnected();
+                }
+
+                @Override
+                public void onInputDeviceChanged(int deviceId) {
+                    updateMouseConnected();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +65,48 @@ public final class MainActivity extends SDLActivity {
             Log.e(TAG, "Failed to prepare game data", e);
         }
         super.onCreate(savedInstanceState);
+
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(inputDeviceListener, null);
+            updateMouseConnected();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (inputManager != null) {
+            inputManager.unregisterInputDeviceListener(inputDeviceListener);
+            inputManager = null;
+        }
+        super.onDestroy();
+    }
+
+    private void updateMouseConnected() {
+        if (inputManager == null) return;
+
+        boolean connected = false;
+        for (int deviceId : inputManager.getInputDeviceIds()) {
+            InputDevice device = inputManager.getInputDevice(deviceId);
+            if (device == null || device.isVirtual()) continue;
+
+            int sources = device.getSources();
+            if ((sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
+                    (sources & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE) {
+                connected = true;
+                break;
+            }
+        }
+
+        if (connected != mouseConnected) {
+            mouseConnected = connected;
+            Log.i(TAG, "Physical mouse " + (connected ? "connected" : "disconnected"));
+        }
+        try {
+            nativeSetMouseConnected(connected);
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Native mouse mode unavailable", e);
+        }
     }
 
     @Override
@@ -72,6 +137,9 @@ public final class MainActivity extends SDLActivity {
 
     /** Writes openttd.cfg from the native side; see onPause(). */
     private static native void nativeSaveConfig();
+
+    /** Switches between finger gestures and SDL's physical-mouse handling. */
+    private static native void nativeSetMouseConnected(boolean connected);
 
     @Override
     protected String[] getArguments() {

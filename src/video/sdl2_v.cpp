@@ -22,12 +22,12 @@
 #include "../viewport_func.h"
 #include "sdl2_v.h"
 #include <SDL.h>
+#include <atomic>
 #include <cmath>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
 #	include <emscripten/html5.h>
 #endif
-
 #include "../safeguards.h"
 
 void VideoDriver_SDL_Base::MakeDirty(int left, int top, int width, int height)
@@ -384,22 +384,18 @@ static uint ConvertSdlKeycodeIntoMy(SDL_Keycode kc)
 #if defined(__ANDROID__)
 /**
  * Android touch input is translated into the mouse events the rest of the game
- * already understands. SDL's own touch-to-mouse synthesis only produces left
- * button events, which cannot scroll a viewport and cannot zoom.
- *
- * Gestures:
- *  - tap: left click
- *  - long press: right click
- *  - drag started inside a viewport: right button drag, scrolling the map
- *  - drag started outside a viewport: left button drag, for sliders and windows
- *  - two fingers: drag to scroll the map and pinch to zoom; a two finger tap
- *    is a right click
+ * already understands. With no physical mouse:
+ *  - one finger taps: left click;
+ *  - two fingers move: right-button drag, scrolling the map;
+ *  - two fingers pinch: zoom.
+ * Single-finger dragging and long-press/right-click emulation are deliberately
+ * absent. When a physical mouse is connected, SDL's original mouse handling is
+ * used unchanged and SDL touch-to-mouse synthesis is enabled again.
  */
 namespace {
 
-constexpr float TOUCH_DRAG_THRESHOLD = 12.0f;  ///< Movement in pixels before a touch counts as a drag.
-constexpr float TOUCH_PINCH_STEP = 60.0f;      ///< Pinch distance change in pixels per zoom step.
-constexpr uint32_t TOUCH_LONG_PRESS_MS = 450;  ///< Time a touch must be held to become a right click.
+constexpr float TOUCH_DRAG_THRESHOLD = 12.0f; ///< Centroid movement before two-finger panning starts.
+constexpr float TOUCH_PINCH_STEP = 60.0f;     ///< Pinch distance change in pixels per zoom step.
 
 /** A finger that is currently on the screen. */
 struct TouchFinger {
@@ -413,41 +409,41 @@ struct TouchGesture {
 	TouchFinger fingers[2];
 	int count = 0;
 
-	float start_x = 0; ///< Where the gesture started.
-	float start_y = 0;
-	float last_x = 0; ///< Last known position of the gesture.
+	float tap_x = 0;  ///< Position of the first finger, used for a tap click.
+	float tap_y = 0;
+	float last_x = 0; ///< Last two-finger centroid while panning.
 	float last_y = 0;
-	uint32_t start_time = 0;
 
-	bool start_on_viewport = false; ///< The gesture started inside a viewport.
-	bool dragging = false;          ///< The touch moved far enough to be a drag.
-	bool panning = false;           ///< The drag scrolls a viewport, so it uses the right button.
-	bool button_down = false;       ///< A synthetic mouse button is currently held.
-	uint8_t button = SDL_BUTTON_LEFT; ///< The synthetic mouse button that is held.
-
-	bool multi = false;     ///< A second finger joined the gesture.
-	bool multi_pan = false; ///< The two finger gesture drags the map.
-	bool pinched = false;   ///< The two finger gesture zoomed.
-	bool suppress_click = false; ///< A multi-finger gesture ended; no final tap click.
-	float multi_x = 0;      ///< Centroid of both fingers when the second one landed.
+	bool button_down = false; ///< The synthetic right mouse button is held for panning.
+	bool multi = false;       ///< A second finger joined; no tap may be generated.
+	bool tap_cancelled = false; ///< The first finger moved too far for a tap.
+	bool multi_pan = false;   ///< The two-finger gesture started panning.
+	float multi_x = 0;        ///< Centroid when panning started.
 	float multi_y = 0;
 	float pinch_distance = 0;
 	float pinch_remainder = 0;
 };
 
 TouchGesture _touch;
+bool _android_mouse_mode = false;
+bool _android_mouse_devices_reported = false;
+std::atomic<int> _android_mouse_mode_pending{-1};
 
-bool IsTouchOnViewport(float x, float y)
+} // namespace
+
+/** Called from the platform JNI entry point; applied on the SDL thread. */
+void AndroidSetMouseConnected(bool connected)
 {
-	const Window *w = FindWindowFromPt(static_cast<int>(x), static_cast<int>(y));
-	return w != nullptr && IsPtInWindowViewport(w, static_cast<int>(x), static_cast<int>(y)) != nullptr;
+	_android_mouse_mode_pending.store(connected ? 1 : 0, std::memory_order_relaxed);
 }
+
+namespace {
 
 void PushMouseMotion(float x, float y)
 {
 	SDL_Event ev{};
 	ev.type = SDL_MOUSEMOTION;
-	ev.motion.which = 1;
+	ev.motion.which = SDL_TOUCH_MOUSEID;
 	ev.motion.x = static_cast<Sint32>(x);
 	ev.motion.y = static_cast<Sint32>(y);
 	SDL_PushEvent(&ev);
@@ -457,7 +453,7 @@ void PushMouseButton(float x, float y, uint8_t button, bool down)
 {
 	SDL_Event ev{};
 	ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-	ev.button.which = 1;
+	ev.button.which = SDL_TOUCH_MOUSEID;
 	ev.button.button = button;
 	ev.button.state = down ? SDL_PRESSED : SDL_RELEASED;
 	ev.button.clicks = 1;
@@ -474,7 +470,7 @@ void PushMouseWheel(float x, float y, float steps)
 
 	SDL_Event ev{};
 	ev.type = SDL_MOUSEWHEEL;
-	ev.wheel.which = 1;
+	ev.wheel.which = SDL_TOUCH_MOUSEID;
 	ev.wheel.y = static_cast<Sint32>(steps);
 #if SDL_VERSION_ATLEAST(2, 18, 0)
 	ev.wheel.preciseY = steps;
@@ -489,39 +485,25 @@ void PushMouseClick(float x, float y, uint8_t button)
 	PushMouseButton(x, y, button, false);
 }
 
+void ReleaseTouchPan()
+{
+	if (!_touch.button_down) return;
+
+	PushMouseButton(_touch.last_x, _touch.last_y, SDL_BUTTON_RIGHT, false);
+	_touch.button_down = false;
+}
+
 void FinishTouchGesture()
 {
-	if (_touch.button_down) {
-		PushMouseMotion(_touch.last_x, _touch.last_y);
-		PushMouseButton(_touch.last_x, _touch.last_y, _touch.button, false);
-	} else if (_touch.suppress_click) {
-		/* One finger remained after a two finger gesture and was then lifted;
-		 * the zoom/pan or its release must not become a click. */
-	} else if (!_touch.multi) {
-		const bool long_press = SDL_GetTicks() - _touch.start_time >= TOUCH_LONG_PRESS_MS;
-		PushMouseClick(_touch.start_x, _touch.start_y, long_press ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT);
-	} else if (!_touch.multi_pan && !_touch.pinched) {
-		/* A two finger tap without movement is a right click. */
-		PushMouseClick(_touch.start_x, _touch.start_y, SDL_BUTTON_RIGHT);
+	ReleaseTouchPan();
+
+	/* Only a stationary, single-finger tap is a left click. In particular,
+	 * lifting the last finger of a multi-finger gesture must not click. */
+	if (_touch.count == 0 && !_touch.multi && !_touch.tap_cancelled) {
+		PushMouseClick(_touch.tap_x, _touch.tap_y, SDL_BUTTON_LEFT);
 	}
 
 	_touch = TouchGesture{};
-}
-
-void RestartTouchGestureAt(float x, float y)
-{
-	_touch.start_x = x;
-	_touch.start_y = y;
-	_touch.last_x = x;
-	_touch.last_y = y;
-	_touch.start_time = SDL_GetTicks();
-	_touch.start_on_viewport = IsTouchOnViewport(x, y);
-	_touch.dragging = false;
-	_touch.panning = false;
-	_touch.multi = false;
-	_touch.multi_pan = false;
-	_touch.pinched = false;
-	_touch.pinch_remainder = 0;
 }
 
 void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
@@ -542,12 +524,8 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 			const float y = ev.tfinger.y * scale_y;
 			if (_touch.count == 0) {
 				_touch = TouchGesture{};
-				_touch.start_x = x;
-				_touch.start_y = y;
-				_touch.last_x = x;
-				_touch.last_y = y;
-				_touch.start_time = SDL_GetTicks();
-				_touch.start_on_viewport = IsTouchOnViewport(x, y);
+				_touch.tap_x = x;
+				_touch.tap_y = y;
 			}
 
 			_touch.fingers[_touch.count].id = ev.tfinger.fingerId;
@@ -557,10 +535,10 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 
 			if (_touch.count == 2) {
 				_touch.multi = true;
-				_touch.multi_pan = false;
-				_touch.pinched = false;
 				_touch.multi_x = (x + _touch.fingers[0].x) / 2;
 				_touch.multi_y = (y + _touch.fingers[0].y) / 2;
+				_touch.last_x = _touch.multi_x;
+				_touch.last_y = _touch.multi_y;
 				_touch.pinch_distance = std::hypot(x - _touch.fingers[0].x, y - _touch.fingers[0].y);
 				_touch.pinch_remainder = 0;
 			}
@@ -581,25 +559,11 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 			_touch.fingers[index].y = ev.tfinger.y * scale_y;
 
 			if (_touch.count == 1) {
-				const float x = _touch.fingers[0].x;
-				const float y = _touch.fingers[0].y;
-
-				if (!_touch.dragging) {
-					const float dx = x - _touch.start_x;
-					const float dy = y - _touch.start_y;
-					if (dx * dx + dy * dy >= TOUCH_DRAG_THRESHOLD * TOUCH_DRAG_THRESHOLD) {
-						_touch.dragging = true;
-						_touch.panning = _touch.start_on_viewport;
-						_touch.button = _touch.panning ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-						PushMouseMotion(_touch.start_x, _touch.start_y);
-						PushMouseButton(_touch.start_x, _touch.start_y, _touch.button, true);
-						_touch.button_down = true;
-					}
+				const float dx = _touch.fingers[0].x - _touch.tap_x;
+				const float dy = _touch.fingers[0].y - _touch.tap_y;
+				if (dx * dx + dy * dy >= TOUCH_DRAG_THRESHOLD * TOUCH_DRAG_THRESHOLD) {
+					_touch.tap_cancelled = true;
 				}
-
-				if (_touch.dragging) PushMouseMotion(x, y);
-				_touch.last_x = x;
-				_touch.last_y = y;
 			} else if (_touch.count >= 2) {
 				const TouchFinger &a = _touch.fingers[0];
 				const TouchFinger &b = _touch.fingers[1];
@@ -611,10 +575,9 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 					const float dy = cy - _touch.multi_y;
 					if (dx * dx + dy * dy >= TOUCH_DRAG_THRESHOLD * TOUCH_DRAG_THRESHOLD) {
 						_touch.multi_pan = true;
-						PushMouseMotion(_touch.multi_x, _touch.multi_y);
-						PushMouseButton(_touch.multi_x, _touch.multi_y, SDL_BUTTON_RIGHT, true);
+						PushMouseMotion(cx, cy);
+						PushMouseButton(cx, cy, SDL_BUTTON_RIGHT, true);
 						_touch.button_down = true;
-						_touch.button = SDL_BUTTON_RIGHT;
 					}
 				}
 				if (_touch.multi_pan) PushMouseMotion(cx, cy);
@@ -627,12 +590,10 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 				while (_touch.pinch_remainder >= TOUCH_PINCH_STEP) {
 					PushMouseWheel(cx, cy, 1.0f);
 					_touch.pinch_remainder -= TOUCH_PINCH_STEP;
-					_touch.pinched = true;
 				}
 				while (_touch.pinch_remainder <= -TOUCH_PINCH_STEP) {
 					PushMouseWheel(cx, cy, -1.0f);
 					_touch.pinch_remainder += TOUCH_PINCH_STEP;
-					_touch.pinched = true;
 				}
 			}
 			break;
@@ -656,16 +617,11 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 			if (_touch.count == 0) {
 				FinishTouchGesture();
 			} else if (_touch.count == 1) {
-				if (_touch.button_down) {
-					PushMouseMotion(_touch.last_x, _touch.last_y);
-					PushMouseButton(_touch.last_x, _touch.last_y, _touch.button, false);
-					_touch.button_down = false;
-				}
-				_touch.last_x = _touch.fingers[0].x;
-				_touch.last_y = _touch.fingers[0].y;
-				const bool was_multi = _touch.multi;
-				RestartTouchGestureAt(_touch.fingers[0].x, _touch.fingers[0].y);
-				_touch.suppress_click = was_multi;
+				/* Keep multi set until the remaining finger is lifted, so it
+				 * cannot be reinterpreted as a new single-finger tap. */
+				ReleaseTouchPan();
+				_touch.multi_pan = false;
+				_touch.pinch_remainder = 0;
 			}
 			break;
 		}
@@ -674,19 +630,72 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 	}
 }
 
+void SetAndroidMouseMode(bool enabled)
+{
+	if (_android_mouse_mode == enabled) return;
+
+	/* A disconnected mouse can leave a physical button held, and an
+	 * interrupted two-finger pan must not keep the right button down. */
+	ReleaseTouchPan();
+	_touch = TouchGesture{};
+	_left_button_down = false;
+	_left_button_clicked = false;
+	_right_button_down = false;
+	_right_button_clicked = false;
+
+	_android_mouse_mode = enabled;
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, enabled ? "1" : "0");
+	Debug(driver, 1, "SDL2: Android physical mouse {}", enabled ? "connected" : "disconnected");
+}
+
+void PollAndroidMouseMode()
+{
+	const int pending = _android_mouse_mode_pending.exchange(-1, std::memory_order_relaxed);
+	if (pending >= 0) {
+		_android_mouse_devices_reported = true;
+		SetAndroidMouseMode(pending != 0);
+	}
+}
+
+bool HandlePhysicalMouseMode(const SDL_Event &ev)
+{
+	if (_android_mouse_mode || ev.motion.which == SDL_TOUCH_MOUSEID) return false;
+
+	/* Once Java has reported the actual device state, do not let stale mouse
+	 * events queued before a disconnect turn mouse mode back on. New device
+	 * additions arrive through the same JNI state callback. */
+	if (_android_mouse_devices_reported) return true;
+
+	/* Fallback for mice handled by SDL without a corresponding Android input
+	 * device callback (or before MainActivity's initial scan is delivered). */
+	SetAndroidMouseMode(true);
+	return false;
+}
+
 } // namespace
 #endif /* __ANDROID__ */
 
 bool VideoDriver_SDL_Base::PollEvent()
 {
+#if defined(__ANDROID__)
+	PollAndroidMouseMode();
+#endif
+
 	SDL_Event ev;
 
 	if (!SDL_PollEvent(&ev)) return false;
 
 #if defined(__ANDROID__)
-	/* Touch input is translated into mouse and wheel events; see HandleTouchEvent(). */
-	if (ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION || ev.type == SDL_FINGERUP) {
+	/* In touch mode, translate fingers ourselves. With a physical mouse,
+	 * leave finger events and SDL's original mouse synthesis untouched. */
+	if (!_android_mouse_mode &&
+			(ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION || ev.type == SDL_FINGERUP)) {
 		HandleTouchEvent(this->sdl_window, ev);
+		return true;
+	}
+
+	if ((ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEWHEEL) &&
+			HandlePhysicalMouseMode(ev)) {
 		return true;
 	}
 #endif
@@ -846,8 +855,8 @@ static std::optional<std::string_view> InitializeSDL()
 	SDL_SetHint(SDL_HINT_APP_NAME, "OpenTTD");
 #endif
 #if defined(__ANDROID__)
-	/* Handle finger events ourselves; SDL's synthetic left-button events
-	 * would otherwise duplicate taps and prevent right-button dragging. */
+	/* Start in finger-gesture mode unless MainActivity reports a connected
+	 * physical mouse. SDL synthesis is enabled by SetAndroidMouseMode(). */
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #endif
 
