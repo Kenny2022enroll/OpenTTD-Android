@@ -88,7 +88,7 @@ public final class MainActivity extends SDLActivity {
         boolean connected = false;
         for (int deviceId : inputManager.getInputDeviceIds()) {
             InputDevice device = inputManager.getInputDevice(deviceId);
-            if (device == null || device.isVirtual()) continue;
+            if (device == null) continue;
 
             int sources = device.getSources();
             if ((sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
@@ -107,6 +107,13 @@ public final class MainActivity extends SDLActivity {
         } catch (UnsatisfiedLinkError e) {
             Log.w(TAG, "Native mouse mode unavailable", e);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        /* Devices may have been connected or removed while the activity was stopped. */
+        updateMouseConnected();
     }
 
     @Override
