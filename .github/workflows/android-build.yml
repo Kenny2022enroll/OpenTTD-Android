@@ -1,8 +1,6 @@
 name: Android build
 
 on:
-  # No path filter here: a path filter would also apply to tag pushes, and a tag
-  # pointing at an existing commit would then skip the build and the release.
   push:
     branches:
       - main
@@ -15,13 +13,28 @@ on:
       - 'src/**'
       - 'CMakeLists.txt'
       - '.github/workflows/android-build.yml'
+  schedule:
+    # Every day at 03:00 UTC.
+    - cron: '0 3 * * *'
+    # Every Monday at 04:00 UTC.
+    - cron: '0 4 * * 1'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Update a rolling release (optional)'
+        required: false
+        default: ''
+        type: choice
+        options:
+          - ''
+          - nightly
+          - stable
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.event.schedule || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -37,9 +50,52 @@ jobs:
     name: Build APK (arm64-v8a, x86_64)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
+      ref: ${{ steps.channel.outputs.ref }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Select release channel
+        id: channel
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          channel=""
+          ref="$REF_NAME"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            if [ "$SCHEDULE" = "0 4 * * 1" ]; then
+              channel="stable"
+              ref="main"
+            else
+              channel="nightly"
+              ref="android-15.3"
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            channel="$INPUT_CHANNEL"
+            if [ "$channel" = "stable" ]; then
+              ref="main"
+            elif [ "$channel" = "nightly" ]; then
+              ref="android-15.3"
+            fi
+          fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Release channel: ${channel:-none}; source: $ref"
+
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          # Scheduled workflows run from the default branch, so select the
+          # source branch explicitly instead of building master by accident.
+          ref: ${{ steps.channel.outputs.ref }}
+
+      - name: Record source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -110,7 +166,12 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/(arm64-v8a|x86_64)/' || { echo 'missing native libraries'; exit 1; }
           unzip -t "$APK" > /dev/null
           mkdir -p dist
-          cp "$APK" "dist/OpenTTD-${GITHUB_REF_NAME//\//-}-debug.apk"
+          if [ -n "${{ steps.channel.outputs.channel }}" ]; then
+            name="OpenTTD-15.3-android-${{ steps.channel.outputs.channel }}.apk"
+          else
+            name="OpenTTD-${GITHUB_REF_NAME//\//-}-debug.apk"
+          fi
+          cp "$APK" "dist/$name"
           cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Upload APK
@@ -121,8 +182,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    name: Attach APK to release
+  release-tag:
+    name: Attach APK to tag release
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
@@ -143,3 +204,54 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "OpenTTD Android $GITHUB_REF_NAME" \
             --generate-notes
+
+  release-rolling:
+    name: Update ${{ needs.build.outputs.channel }} release
+    needs: build
+    if: needs.build.outputs.channel == 'nightly' || needs.build.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v8
+        with:
+          name: openttd-android-apk
+          path: dist
+
+      - name: Update rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+          BUILD_REF: ${{ needs.build.outputs.ref }}
+          BUILD_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          title="OpenTTD Android $CHANNEL"
+          notes="Rolling $CHANNEL build of the Android 15.3 port."$'\n\n'"Branch: $BUILD_REF"$'\n'"Commit: $BUILD_SHA"$'\n'"Built: $(date -u '+%Y-%m-%d %H:%M UTC')"
+
+          # Rolling tags point at the exact commit that was built. Only these
+          # two channel tags are force-updated; version tags are immutable.
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${CHANNEL}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${CHANNEL}" \
+              -f sha="$BUILD_SHA" -F force=true >/dev/null
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/tags/${CHANNEL}" -f sha="$BUILD_SHA" >/dev/null
+          fi
+
+          flags=(--title "$title" --notes "$notes")
+          if [ "$CHANNEL" = "nightly" ]; then
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
+          fi
+          if gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$CHANNEL" --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+          else
+            gh release create "$CHANNEL" dist/*.apk dist/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$build_sha" "${flags[@]}"
+          fi
+          gh release upload "$CHANNEL" dist/*.apk dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber
