@@ -10,9 +10,9 @@
 #ifndef LINKGRAPHJOB_H
 #define LINKGRAPHJOB_H
 
+#include "../thread.h"
 #include "linkgraph.h"
 #include <atomic>
-#include <thread>
 
 class LinkGraphJob;
 class Path;
@@ -26,7 +26,7 @@ extern LinkGraphJobPool _link_graph_job_pool;
 /**
  * Class for calculation jobs to be run on link graphs.
  */
-class LinkGraphJob : public LinkGraphJobPool::PoolItem<&_link_graph_job_pool> {
+class LinkGraphJob : public LinkGraphJobPool::PoolItem<&_link_graph_job_pool>{
 public:
 	/**
 	 * Demand between two nodes.
@@ -67,15 +67,9 @@ public:
 			this->flow -= flow;
 		}
 
-		/**
-		 * Compare a NodeID with an EdgeAnnotation
-		 * @param dest The left hand side of the comparison.
-		 * @param rhs The right hand side of the comparison.
-		 * @return The std::strong_ordering of the comparison.
-		 */
-		friend inline auto operator<=>(NodeID dest, const EdgeAnnotation &rhs) noexcept
+		friend inline bool operator <(NodeID dest, const EdgeAnnotation &rhs)
 		{
-			return dest <=> rhs.base.dest_node;
+			return dest < rhs.base.dest_node;
 		}
 	};
 
@@ -125,21 +119,18 @@ public:
 
 		/**
 		 * Get the transport demand between end the points of the edge.
-		 * @param to Remote end of the edge.
 		 * @return Demand.
 		 */
 		uint DemandTo(NodeID to) const { return this->demands[to].demand; }
 
 		/**
 		 * Get the transport demand that hasn't been satisfied by flows, yet.
-		 * @param to Remote end of the edge.
 		 * @return Unsatisfied demand.
 		 */
 		uint UnsatisfiedDemandTo(NodeID to) const { return this->demands[to].unsatisfied_demand; }
 
 		/**
 		 * Satisfy some demand.
-		 * @param to Remote end of the edge.
 		 * @param demand Demand to be satisfied.
 		 */
 		void SatisfyDemandTo(NodeID to, uint demand)
@@ -184,11 +175,10 @@ public:
 	/**
 	 * Bare constructor, only for save/load. link_graph, join_date and actually
 	 * settings have to be brutally const-casted in order to populate them.
-	 * @param index Index into the LinkGraphJob pool.
 	 */
-	LinkGraphJob(LinkGraphJobID index) : LinkGraphJobPool::PoolItem<&_link_graph_job_pool>(index), link_graph(LinkGraphID::Invalid()), settings(_settings_game.linkgraph) {}
+	LinkGraphJob() : settings(_settings_game.linkgraph) {}
 
-	LinkGraphJob(LinkGraphJobID index, const LinkGraph &orig);
+	LinkGraphJob(const LinkGraph &orig);
 	~LinkGraphJob();
 
 	void Init();
@@ -285,37 +275,21 @@ public:
 	static Path *invalid_path;
 
 	Path(NodeID n, bool source = false);
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~Path() = default;
 
-	/**
-	 * Get the node this leg passes.
-	 * @return The node.
-	 */
+	/** Get the node this leg passes. */
 	inline NodeID GetNode() const { return this->node; }
 
-	/**
-	 * Get the overall origin of the path.
-	 * @return The origin node.
-	 */
+	/** Get the overall origin of the path. */
 	inline NodeID GetOrigin() const { return this->origin; }
 
-	/**
-	 * Get the parent leg of this one.
-	 * @return The parent of this leg.
-	 */
+	/** Get the parent leg of this one. */
 	inline Path *GetParent() { return this->parent; }
 
-	/**
-	 * Get the overall capacity of the path.
-	 * @return The path's capacity.
-	 */
+	/** Get the overall capacity of the path. */
 	inline uint GetCapacity() const { return this->capacity; }
 
-	/**
-	 * Get the free capacity of the path.
-	 * @return The path's capacity that isn't used.
-	 */
+	/** Get the free capacity of the path. */
 	inline int GetFreeCapacity() const { return this->free_capacity; }
 
 	/**
@@ -339,34 +313,19 @@ public:
 		return Path::GetCapacityRatio(this->free_capacity, this->capacity);
 	}
 
-	/**
-	 * Get the overall distance of the path.
-	 * @return The path's length.
-	 */
+	/** Get the overall distance of the path. */
 	inline uint GetDistance() const { return this->distance; }
 
-	/**
-	 * Reduce the flow on this leg only by the specified amount.
-	 * @param f The amount of flow to decrease by.
-	 */
+	/** Reduce the flow on this leg only by the specified amount. */
 	inline void ReduceFlow(uint f) { this->flow -= f; }
 
-	/**
-	 * Increase the flow on this leg only by the specified amount.
-	 * @param f The amount of flow to increase by.
-	 */
+	/** Increase the flow on this leg only by the specified amount. */
 	inline void AddFlow(uint f) { this->flow += f; }
 
-	/**
-	 * Get the flow on this leg.
-	 * @return The accumulated flow.
-	 */
+	/** Get the flow on this leg. */
 	inline uint GetFlow() const { return this->flow; }
 
-	/**
-	 * Get the number of "forked off" child legs of this one.
-	 * @return The number of children.
-	 */
+	/** Get the number of "forked off" child legs of this one. */
 	inline uint GetNumChildren() const { return this->num_children; }
 
 	/**
@@ -385,16 +344,15 @@ public:
 
 protected:
 
-	/** @{
+	/*
 	 * Some boundaries to clamp against in order to avoid integer overflows.
 	 */
 	static constexpr int PATH_CAP_MULTIPLIER = 16;
 	static constexpr int PATH_CAP_MIN_FREE = (INT_MIN + 1) / PATH_CAP_MULTIPLIER;
 	static constexpr int PATH_CAP_MAX_FREE = (INT_MAX - 1) / PATH_CAP_MULTIPLIER;
-	/** @} */
 
 	uint distance = 0; ///< Sum(distance of all legs up to this one).
-	uint capacity = 0; ///< This capacity is min(capacity) of all edges.
+	uint capacity = 0; ///< This capacity is min(capacity) fom all edges.
 	int free_capacity = 0; ///< This capacity is min(edge.capacity - edge.flow) for the current run of Dijkstra.
 	uint flow = 0; ///< Flow the current run of the mcf solver assigns.
 	NodeID node = INVALID_NODE; ///< Link graph node this leg passes.

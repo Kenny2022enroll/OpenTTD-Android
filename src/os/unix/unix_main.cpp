@@ -18,9 +18,9 @@
 #include <signal.h>
 
 #if defined(__ANDROID__)
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
-#include <SDL3/SDL_system.h>
+#include <SDL.h>
+#include <SDL_main.h>
+#include <SDL_system.h>
 #include <android/log.h>
 #include <jni.h>
 #include <cstdlib>
@@ -33,25 +33,30 @@ extern "C" SDLMAIN_DECLSPEC int SDLCALL SDL_main(int argc, char *argv[]);
 
 extern std::string _config_file;
 
-/**
- * Called from MainActivity.onPause().
- *
- * OpenTTD only writes openttd.cfg when it shuts down cleanly, but Android stops
- * or kills the activity without giving the game that chance, so settings made
- * during a session were lost. At this point SDL has already paused the game
- * thread, so the configuration can be written directly.
- */
+#if defined(WITH_SDL2)
+void AndroidSetMouseConnected(bool connected);
+#endif
+
+/** Called from MainActivity.onPause(); upstream normally saves only on exit. */
 extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_MainActivity_nativeSaveConfig(JNIEnv *, jclass)
 {
 	if (_config_file.empty()) return; // Not initialised yet; nothing to save.
 	SaveToConfig();
 }
+
+#if defined(WITH_SDL2)
+/** Called from MainActivity when the set of physical mouse devices changes. */
+extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_MainActivity_nativeSetMouseConnected(JNIEnv *, jclass, jboolean connected)
+{
+	AndroidSetMouseConnected(connected == JNI_TRUE);
+}
+#endif
 #endif
 
 int CDECL main(int argc, char *argv[])
 {
 #if defined(__ANDROID__)
-	const char *android_home = SDL_GetAndroidInternalStoragePath();
+	const char *android_home = SDL_AndroidGetInternalStoragePath();
 	if (android_home != nullptr) {
 		setenv("HOME", android_home, 1);
 		__android_log_print(ANDROID_LOG_INFO, "OpenTTD", "SDL_main: HOME=%s", android_home);

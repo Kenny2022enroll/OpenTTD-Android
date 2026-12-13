@@ -23,10 +23,8 @@ enum class SpriteComponent : uint8_t {
 	RGB     = 0, ///< Sprite has RGB.
 	Alpha   = 1, ///< Sprite has alpha.
 	Palette = 2, ///< Sprite has palette data.
-	End, ///< End marker.
+	End,
 };
-
-/** Bitset of \c SpriteComponent elements. */
 using SpriteComponents = EnumBitSet<SpriteComponent, uint8_t, SpriteComponent::End>;
 
 /**
@@ -34,13 +32,13 @@ using SpriteComponents = EnumBitSet<SpriteComponent, uint8_t, SpriteComponent::E
  */
 template <class T>
 class SpriteCollMap {
-	EnumIndexArray<T, ZoomLevel, ZoomLevel::End> data{};
+	std::array<T, to_underlying(ZoomLevel::End)> data{};
 public:
-	constexpr T &operator[](const ZoomLevel &zoom) { return this->data[zoom]; }
-	constexpr const T &operator[](const ZoomLevel &zoom) const { return this->data[zoom]; }
+	inline constexpr T &operator[](const ZoomLevel &zoom) { return this->data[to_underlying(zoom)]; }
+	inline constexpr const T &operator[](const ZoomLevel &zoom) const { return this->data[to_underlying(zoom)]; }
 
-	T &Root() { return this->data[ZoomLevel::Min]; }
-	const T &Root() const { return this->data[ZoomLevel::Min]; }
+	T &Root() { return this->data[to_underlying(ZoomLevel::Min)]; }
+	const T &Root() const { return this->data[to_underlying(ZoomLevel::Min)]; }
 };
 
 /** Interface for the loader of our sprites. */
@@ -99,14 +97,12 @@ public:
 	 */
 	virtual ZoomLevels LoadSprite(SpriteLoader::SpriteCollection &sprite, SpriteFile &file, size_t file_pos, SpriteType sprite_type, bool load_32bpp, SpriteCacheCtrlFlags control_flags, ZoomLevels &avail_8bpp, ZoomLevels &avail_32bpp) = 0;
 
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~SpriteLoader() = default;
 };
 
 /** Interface for something that can allocate memory for a sprite. */
 class SpriteAllocator {
 public:
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~SpriteAllocator() = default;
 
 	/**
@@ -134,21 +130,15 @@ protected:
 class SpriteEncoder {
 public:
 
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~SpriteEncoder() = default;
 
 	/**
 	 * Can the sprite encoder make use of RGBA sprites?
-	 * @return \c true iff RGBA sprites are supported.
 	 */
 	virtual bool Is32BppSupported() = 0;
 
 	/**
 	 * Convert a sprite from the loader to our own format.
-	 * @param sprite_type The type of sprite to load.
-	 * @param sprite The sprites to load.
-	 * @param allocator The allocator for the sprite's memory.
-	 * @return The encoded sprite.
 	 */
 	virtual Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) = 0;
 

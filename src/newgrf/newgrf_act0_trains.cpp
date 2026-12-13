@@ -28,11 +28,11 @@
  */
 ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	for (uint id = first; id < last; ++id) {
-		Engine *e = GetNewEngine(_cur_gps.grffile, VehicleType::Train, id);
-		if (e == nullptr) return ChangeInfoResult::InvalidId; // No engine could be allocated, so neither can any next vehicles
+		Engine *e = GetNewEngine(_cur_gps.grffile, VEH_TRAIN, id);
+		if (e == nullptr) return CIR_INVALID_ID; // No engine could be allocated, so neither can any next vehicles
 
 		EngineInfo *ei = &e->info;
 		RailVehicleInfo *rvi = &e->VehInfo<RailVehicleInfo>();
@@ -48,11 +48,11 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				}
 
 				switch (tracktype) {
-					case 0: _gted[e->index].railtypelabels.push_back(rvi->engclass >= EngineClass::Electric ? RAILTYPE_LABEL_ELECTRIC : RAILTYPE_LABEL_RAIL); break;
+					case 0: _gted[e->index].railtypelabels.push_back(rvi->engclass >= 2 ? RAILTYPE_LABEL_ELECTRIC : RAILTYPE_LABEL_RAIL); break;
 					case 1: _gted[e->index].railtypelabels.push_back(RAILTYPE_LABEL_MONO); break;
 					case 2: _gted[e->index].railtypelabels.push_back(RAILTYPE_LABEL_MAGLEV); break;
 					default:
-						GrfMsg(Severity::Error, "RailVehicleChangeInfo: Invalid track type {} specified, ignoring", tracktype);
+						GrfMsg(1, "RailVehicleChangeInfo: Invalid track type {} specified, ignoring", tracktype);
 						break;
 				}
 				break;
@@ -77,11 +77,11 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 
 				/* Set engine / wagon state based on power */
 				if (rvi->power != 0) {
-					if (rvi->railveh_type == RailVehicleType::Wagon) {
-						rvi->railveh_type = RailVehicleType::Singlehead;
+					if (rvi->railveh_type == RAILVEH_WAGON) {
+						rvi->railveh_type = RAILVEH_SINGLEHEAD;
 					}
 				} else {
-					rvi->railveh_type = RailVehicleType::Wagon;
+					rvi->railveh_type = RAILVEH_WAGON;
 				}
 				break;
 
@@ -101,10 +101,10 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				 * as an array index, so we need it to be half the original value. */
 				if (spriteid < CUSTOM_VEHICLE_SPRITENUM) spriteid >>= 1;
 
-				if (IsValidNewGRFImageIndex<VehicleType::Train>(spriteid)) {
+				if (IsValidNewGRFImageIndex<VEH_TRAIN>(spriteid)) {
 					rvi->image_index = spriteid;
 				} else {
-					GrfMsg(Severity::Error, "RailVehicleChangeInfo: Invalid Sprite {} specified, ignoring", orig_spriteid);
+					GrfMsg(1, "RailVehicleChangeInfo: Invalid Sprite {} specified, ignoring", orig_spriteid);
 					rvi->image_index = 0;
 				}
 				break;
@@ -114,10 +114,10 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				uint8_t dual = buf.ReadByte();
 
 				if (dual != 0) {
-					rvi->railveh_type = RailVehicleType::Multihead;
+					rvi->railveh_type = RAILVEH_MULTIHEAD;
 				} else {
 					rvi->railveh_type = rvi->power == 0 ?
-						RailVehicleType::Wagon : RailVehicleType::Singlehead;
+						RAILVEH_WAGON : RAILVEH_SINGLEHEAD;
 				}
 				break;
 			}
@@ -136,7 +136,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				} else {
 					/* Use translated cargo. Might result in INVALID_CARGO (first refittable), if cargo is not defined. */
 					ei->cargo_type = GetCargoTranslation(ctype, _cur_gps.grffile);
-					if (ei->cargo_type == INVALID_CARGO) GrfMsg(Severity::Warning, "RailVehicleChangeInfo: Invalid cargo type {}, using first refittable", ctype);
+					if (ei->cargo_type == INVALID_CARGO) GrfMsg(2, "RailVehicleChangeInfo: Invalid cargo type {}, using first refittable", ctype);
 				}
 				ei->cargo_label = CT_INVALID;
 				break;
@@ -151,7 +151,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				break;
 
 			case 0x18: // AI rank
-				GrfMsg(Severity::Warning, "RailVehicleChangeInfo: Property 0x18 'AI rank' not used by NoAI, ignored.");
+				GrfMsg(2, "RailVehicleChangeInfo: Property 0x18 'AI rank' not used by NoAI, ignored.");
 				buf.ReadByte();
 				break;
 
@@ -167,15 +167,15 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				EngineClass engclass;
 
 				if (traction <= 0x07) {
-					engclass = EngineClass::Steam;
+					engclass = EC_STEAM;
 				} else if (traction <= 0x27) {
-					engclass = EngineClass::Diesel;
+					engclass = EC_DIESEL;
 				} else if (traction <= 0x31) {
-					engclass = EngineClass::Electric;
+					engclass = EC_ELECTRIC;
 				} else if (traction <= 0x37) {
-					engclass = EngineClass::Monorail;
+					engclass = EC_MONORAIL;
 				} else if (traction <= 0x41) {
-					engclass = EngineClass::Maglev;
+					engclass = EC_MAGLEV;
 				} else {
 					break;
 				}
@@ -183,8 +183,8 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				if (_cur_gps.grffile->railtype_list.empty() && !_gted[e->index].railtypelabels.empty()) {
 					/* Use traction type to select between normal and electrified
 					 * rail only when no translation list is in place. */
-					if (_gted[e->index].railtypelabels[0] == RAILTYPE_LABEL_RAIL && engclass >= EngineClass::Electric) _gted[e->index].railtypelabels[0] = RAILTYPE_LABEL_ELECTRIC;
-					if (_gted[e->index].railtypelabels[0] == RAILTYPE_LABEL_ELECTRIC && engclass < EngineClass::Electric) _gted[e->index].railtypelabels[0] = RAILTYPE_LABEL_RAIL;
+					if (_gted[e->index].railtypelabels[0] == RAILTYPE_LABEL_RAIL && engclass >= EC_ELECTRIC) _gted[e->index].railtypelabels[0] = RAILTYPE_LABEL_ELECTRIC;
+					if (_gted[e->index].railtypelabels[0] == RAILTYPE_LABEL_ELECTRIC && engclass < EC_ELECTRIC) _gted[e->index].railtypelabels[0] = RAILTYPE_LABEL_RAIL;
 				}
 
 				rvi->engclass = engclass;
@@ -248,7 +248,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				uint8_t weight = buf.ReadByte();
 
 				if (weight > 4) {
-					GrfMsg(Severity::Warning, "RailVehicleChangeInfo: Nonsensical weight of {} tons, ignoring", weight << 8);
+					GrfMsg(2, "RailVehicleChangeInfo: Nonsensical weight of {} tons, ignoring", weight << 8);
 				} else {
 					SB(rvi->weight, 8, 8, weight);
 				}
@@ -264,7 +264,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				break;
 
 			case 0x27: // Miscellaneous flags
-				ei->misc_flags = EngineMiscFlags{buf.ReadByte()};
+				ei->misc_flags = static_cast<EngineMiscFlags>(buf.ReadByte());
 				_loaded_newgrf_features.has_2CC |= ei->misc_flags.Test(EngineMiscFlag::Uses2CC);
 				break;
 
@@ -293,10 +293,10 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				_gted[e->index].UpdateRefittability(prop == 0x2C && count != 0);
 				if (prop == 0x2C) _gted[e->index].defaultcargo_grf = _cur_gps.grffile;
 				CargoTypes &ctt = prop == 0x2C ? _gted[e->index].ctt_include_mask : _gted[e->index].ctt_exclude_mask;
-				ctt.Reset();
+				ctt = 0;
 				while (count--) {
 					CargoType ctype = GetCargoTranslation(buf.ReadByte(), _cur_gps.grffile);
-					if (IsValidCargoType(ctype)) ctt.Set(ctype);
+					if (IsValidCargoType(ctype)) SetBit(ctt, ctype);
 				}
 				break;
 			}
@@ -306,7 +306,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				break;
 
 			case 0x2F: // Engine variant
-				ei->variant_id = EngineID{buf.ReadWord()};
+				ei->variant_id = static_cast<EngineID>(buf.ReadWord());
 				break;
 
 			case 0x30: // Extra miscellaneous flags
@@ -325,7 +325,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 				break;
 
 			case 0x33: // Badge list
-				e->badges = ReadBadgeList(buf, GrfSpecFeature::Trains);
+				e->badges = ReadBadgeList(buf, GSF_TRAINS);
 				break;
 
 			case 0x34: { // List of track types
@@ -338,7 +338,7 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 					if (tracktype < _cur_gps.grffile->railtype_list.size()) {
 						_gted[e->index].railtypelabels.push_back(_cur_gps.grffile->railtype_list[tracktype]);
 					} else {
-						GrfMsg(Severity::Error, "RailVehicleChangeInfo: Invalid track type {} specified, ignoring", tracktype);
+						GrfMsg(1, "RailVehicleChangeInfo: Invalid track type {} specified, ignoring", tracktype);
 					}
 				}
 				break;
@@ -353,7 +353,5 @@ ChangeInfoResult RailVehicleChangeInfo(uint first, uint last, int prop, ByteRead
 	return ret;
 }
 
-/** @copybrief GrfChangeInfoHandler::Reserve @return Always ChangeInfoResult::Unhandled. */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Trains>::Reserve(uint, uint, int, ByteReader &) { return ChangeInfoResult::Unhandled; }
-/** @copydoc GrfChangeInfoHandler::Activation */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Trains>::Activation(uint first, uint last, int prop, ByteReader &buf) { return RailVehicleChangeInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_TRAINS>::Reserve(uint, uint, int, ByteReader &) { return CIR_UNHANDLED; }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_TRAINS>::Activation(uint first, uint last, int prop, ByteReader &buf) { return RailVehicleChangeInfo(first, last, prop, buf); }

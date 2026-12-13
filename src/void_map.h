@@ -18,7 +18,7 @@
  */
 inline void MakeVoid(Tile t)
 {
-	SetTileType(t, TileType::Void);
+	SetTileType(t, MP_VOID);
 	SetTileHeight(t, 0);
 	t.m1() = 0;
 	t.m2() = 0;

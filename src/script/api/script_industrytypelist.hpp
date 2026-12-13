@@ -10,7 +10,7 @@
 #ifndef SCRIPT_INDUSTRYTYPELIST_HPP
 #define SCRIPT_INDUSTRYTYPELIST_HPP
 
-#include "script_list.hpp"
+#include "script_industrytype.hpp"
 
 /**
  * Creates a list of valid industry types.

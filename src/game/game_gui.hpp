@@ -5,11 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file game_gui.hpp %Window for configuring GS. */
+/** @file game_gui.hpp %Window for configuring the Games  */
 
 #ifndef GAME_GUI_HPP
 #define GAME_GUI_HPP
 
 void ShowGSConfigWindow();
 
-#endif /* GAME_GUI_HPP */
+#endif /* AI_GUI_HPP */

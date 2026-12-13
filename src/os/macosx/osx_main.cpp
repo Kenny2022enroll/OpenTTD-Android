@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file osx_main.cpp Main entry for Mac OS X. */
+/** @file unix_main.cpp Main entry for Mac OSX. */
 
 #include "../../stdafx.h"
 #include "../../openttd.h"

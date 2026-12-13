@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 
 #include "saveload.h"
-#include "saveload_error.hpp"
 #include "compat/settings_sl_compat.h"
 
 #include "../settings_type.h"
@@ -38,7 +37,7 @@ void PrepareOldDiffCustom()
 void HandleOldDiffCustom(bool savegame)
 {
 	/* Savegames before v4 didn't have "town_council_tolerance" in savegame yet. */
-	bool has_no_town_council_tolerance = savegame && IsSavegameVersionBefore(SaveLoadVersion::TownTolerancePauseMode);
+	bool has_no_town_council_tolerance = savegame && IsSavegameVersionBefore(SLV_4);
 	uint options_to_load = GAME_DIFFICULTY_NUM - (has_no_town_council_tolerance ? 1 : 0);
 
 	if (!savegame) {
@@ -84,9 +83,9 @@ static std::vector<SaveLoad> GetSettingsDesc(const SettingTable &settings, bool 
 		if (sd->flags.Test(SettingFlag::NotInSave)) continue;
 
 		if (is_loading && sd->flags.Test(SettingFlag::NoNetworkSync) && _networking && !_network_server) {
-			if (IsSavegameVersionBefore(SaveLoadVersion::TableChunks)) {
+			if (IsSavegameVersionBefore(SLV_TABLE_CHUNKS)) {
 				/* We don't want to read this setting, so we do need to skip over it. */
-				saveloads.emplace_back(sd->GetName(), sd->save.cmd, VarType{sd->save.conv.file, VarMemType::Null}, sd->save.length, sd->save.version_from, sd->save.version_to, nullptr, 0, nullptr);
+				saveloads.emplace_back(sd->GetName(), sd->save.cmd, GetVarFileType(sd->save.conv) | SLE_VAR_NULL, sd->save.length, sd->save.version_from, sd->save.version_to, nullptr, 0, nullptr);
 			}
 			continue;
 		}
@@ -102,15 +101,14 @@ static std::vector<SaveLoad> GetSettingsDesc(const SettingTable &settings, bool 
  * @param settings SettingDesc struct containing all information
  * @param object can be either nullptr in which case we load global variables or
  * a pointer to a struct which is getting saved
- * @param slct Savegame compatibility mapping table.
  */
 static void LoadSettings(const SettingTable &settings, void *object, const SaveLoadCompatTable &slct)
 {
 	const std::vector<SaveLoad> slt = SlCompatTableHeader(GetSettingsDesc(settings, true), slct);
 
-	if (!IsSavegameVersionBefore(SaveLoadVersion::RiffToArray) && SlIterateArray() == -1) return;
+	if (!IsSavegameVersionBefore(SLV_RIFF_TO_ARRAY) && SlIterateArray() == -1) return;
 	SlObject(object, slt);
-	if (!IsSavegameVersionBefore(SaveLoadVersion::RiffToArray) && SlIterateArray() != -1) SlErrorCorrupt("Too many settings entries");
+	if (!IsSavegameVersionBefore(SLV_RIFF_TO_ARRAY) && SlIterateArray() != -1) SlErrorCorrupt("Too many settings entries");
 
 	/* Ensure all IntSettings are valid (min/max could have changed between versions etc). */
 	for (auto &desc : settings) {
@@ -143,7 +141,7 @@ static void SaveSettings(const SettingTable &settings, void *object)
 }
 
 struct OPTSChunkHandler : ChunkHandler {
-	OPTSChunkHandler() : ChunkHandler("OPTS", ChunkType::ReadOnly) {}
+	OPTSChunkHandler() : ChunkHandler('OPTS', CH_READONLY) {}
 
 	void Load() const override
 	{
@@ -157,7 +155,7 @@ struct OPTSChunkHandler : ChunkHandler {
 };
 
 struct PATSChunkHandler : ChunkHandler {
-	PATSChunkHandler() : ChunkHandler("PATS", ChunkType::Table) {}
+	PATSChunkHandler() : ChunkHandler('PATS', CH_TABLE) {}
 
 	void Load() const override
 	{

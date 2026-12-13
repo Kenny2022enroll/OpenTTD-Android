@@ -12,6 +12,7 @@
 #include "script_error.hpp"
 #include "../squirrel_helper.hpp"
 #include "../script_instance.hpp"
+#include "../../debug.h"
 
 #include "../../safeguards.h"
 
@@ -65,7 +66,7 @@ SQInteger ScriptPriorityQueue::Pop(HSQUIRRELVM vm)
 	return ret;
 }
 
-SQInteger ScriptPriorityQueue::Peek(HSQUIRRELVM vm) const
+SQInteger ScriptPriorityQueue::Peek(HSQUIRRELVM vm)
 {
 	if (this->IsEmpty()) {
 		ScriptObject::SetLastError(ScriptError::ERR_PRECONDITION_FAILED);
@@ -76,7 +77,7 @@ SQInteger ScriptPriorityQueue::Peek(HSQUIRRELVM vm) const
 	return SQConvert::Return<HSQOBJECT>::Set(vm, this->queue.front().second);
 }
 
-SQInteger ScriptPriorityQueue::Exists(HSQUIRRELVM vm) const
+SQInteger ScriptPriorityQueue::Exists(HSQUIRRELVM vm)
 {
 	HSQOBJECT item;
 	sq_resetobject(&item);
@@ -94,12 +95,12 @@ SQInteger ScriptPriorityQueue::Clear(HSQUIRRELVM vm)
 	return 0;
 }
 
-bool ScriptPriorityQueue::IsEmpty() const
+bool ScriptPriorityQueue::IsEmpty()
 {
 	return this->queue.empty();
 }
 
-SQInteger ScriptPriorityQueue::Count() const
+SQInteger ScriptPriorityQueue::Count()
 {
 	return (SQInteger)this->queue.size();
 }

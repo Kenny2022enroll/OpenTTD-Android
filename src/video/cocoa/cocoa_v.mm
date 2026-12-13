@@ -5,22 +5,26 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/**
- * @file cocoa_v.mm Code related to the cocoa video driver(s).
- *
- * @important Notice regarding all modifications!!!!!!!
- * There are certain limitations because the file is objective C++.
- * gdb has limitations.
- * C++ and objective C code can't be joined in all cases (classes stuff).
- * Read http://developer.apple.com/releasenotes/Cocoa/Objective-C++.html for more information.
- */
+/** @file cocoa_v.mm Code related to the cocoa video driver(s). */
 
-#if defined(WITH_COCOA) || defined(DOXYGEN_API)
+/******************************************************************************
+ *                             Cocoa video driver                             *
+ * Known things left to do:                                                   *
+ *  Nothing at the moment.                                                    *
+ ******************************************************************************/
+
+#ifdef WITH_COCOA
 
 #include "../../stdafx.h"
 #include "../../os/macosx/macos.h"
 
-#include "../../os/macosx/macos_objective_c.h"
+#define Rect  OTTDRect
+#define Point OTTDPoint
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+#undef Rect
+#undef Point
+
 #include "../../openttd.h"
 #include "../../debug.h"
 #include "../../error_func.h"
@@ -41,9 +45,29 @@
 #import <sys/param.h> /* for MAXPATHLEN */
 #import <sys/time.h> /* gettimeofday */
 
-bool _cocoa_video_started = false; ///< Is the Cocoa video driver running.
+/* The 10.12 SDK added new names for some enum constants and
+ * deprecated the old ones. As there's no functional change in any
+ * way, just use a define for older SDKs to the old names. */
+#ifndef HAVE_OSX_1012_SDK
+#	define NSEventModifierFlagCommand NSCommandKeyMask
+#	define NSEventModifierFlagControl NSControlKeyMask
+#	define NSEventModifierFlagOption NSAlternateKeyMask
+#	define NSEventModifierFlagShift NSShiftKeyMask
+#	define NSEventModifierFlagCapsLock NSAlphaShiftKeyMask
+#endif
+
+/**
+ * Important notice regarding all modifications!!!!!!!
+ * There are certain limitations because the file is objective C++.
+ * gdb has limitations.
+ * C++ and objective C code can't be joined in all cases (classes stuff).
+ * Read http://developer.apple.com/releasenotes/Cocoa/Objective-C++.html for more information.
+ */
+
+bool _cocoa_video_started = false;
 static Palette _local_palette; ///< Current palette to use for drawing.
-extern bool _tab_is_down; ///< Is tab button pressed.
+
+extern bool _tab_is_down;
 
 
 /** List of common display/window sizes. */
@@ -63,13 +87,8 @@ static const Dimension _default_resolutions[] = {
 };
 
 
-/**
- * Create the video driver.
- * @param uses_hardware_acceleration Whether hardware acceleration is used by this driver.
- * @param supports_animation_buffer Whether this driver supports a hardware accelerated animation buffer.
- */
-VideoDriver_Cocoa::VideoDriver_Cocoa(bool uses_hardware_acceleration, bool supports_animation_buffer)
-	: VideoDriver(uses_hardware_acceleration, supports_animation_buffer)
+VideoDriver_Cocoa::VideoDriver_Cocoa(bool uses_hardware_acceleration)
+	: VideoDriver(uses_hardware_acceleration)
 {
 	this->setup         = false;
 	this->buffer_locked = false;
@@ -102,12 +121,11 @@ void VideoDriver_Cocoa::Stop()
 	_cocoa_video_started = false;
 }
 
-/**
- * Common driver initialization.
- * @return Error message if one has occurred, std::nullopt otherwise.
- */
+/** Common driver initialization. */
 std::optional<std::string_view> VideoDriver_Cocoa::Initialize()
 {
+	if (!MacOSVersionIsAtLeast(10, 7, 0)) return "The Cocoa video driver requires Mac OS X 10.7 or later.";
+
 	if (_cocoa_video_started) return "Already started";
 	_cocoa_video_started = true;
 
@@ -122,7 +140,7 @@ std::optional<std::string_view> VideoDriver_Cocoa::Initialize()
 
 /**
  * Set dirty a rectangle managed by a cocoa video subdriver.
- * @param left Left x coordinate of the dirty rectangle.
+ * @param left Left x cooordinate of the dirty rectangle.
  * @param top Upper y coordinate of the dirty rectangle.
  * @param width Width of the dirty rectangle.
  * @param height Height of the dirty rectangle.
@@ -192,7 +210,7 @@ bool VideoDriver_Cocoa::ToggleFullscreen(bool full_screen)
 		[ NSMenu setMenuBarVisible:!full_screen ];
 
 		this->UpdateVideoModes();
-		InvalidateWindowClassesData(WindowClass::GameOptions, 3);
+		InvalidateWindowClassesData(WC_GAME_OPTIONS, 3);
 		return true;
 	}
 
@@ -234,22 +252,23 @@ void VideoDriver_Cocoa::EditBoxLostFocus()
 
 /**
  * Get refresh rates of all connected monitors.
- * @return Refresh rates of all connected monitors.
  */
 std::vector<int> VideoDriver_Cocoa::GetListOfMonitorRefreshRates()
 {
 	std::vector<int> rates{};
 
-	std::array<CGDirectDisplayID, 16> displays;
+	if (MacOSVersionIsAtLeast(10, 6, 0)) {
+		std::array<CGDirectDisplayID, 16> displays;
 
-	uint32_t count = 0;
-	CGGetActiveDisplayList(displays.size(), displays.data(), &count);
+		uint32_t count = 0;
+		CGGetActiveDisplayList(displays.size(), displays.data(), &count);
 
-	for (uint32_t i = 0; i < count; i++) {
-		CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displays[i]);
-		int rate = static_cast<int>(CGDisplayModeGetRefreshRate(mode));
-		if (rate > 0) rates.push_back(rate);
-		CGDisplayModeRelease(mode);
+		for (uint32_t i = 0; i < count; i++) {
+			CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displays[i]);
+			int rate = (int)CGDisplayModeGetRefreshRate(mode);
+			if (rate > 0) rates.push_back(rate);
+			CGDisplayModeRelease(mode);
+		}
 	}
 
 	return rates;
@@ -257,7 +276,6 @@ std::vector<int> VideoDriver_Cocoa::GetListOfMonitorRefreshRates()
 
 /**
  * Get the resolution of the main screen.
- * @return The resolution of the main screen.
  */
 Dimension VideoDriver_Cocoa::GetScreenSize() const
 {
@@ -265,10 +283,7 @@ Dimension VideoDriver_Cocoa::GetScreenSize() const
 	return { static_cast<uint>(NSWidth(frame)), static_cast<uint>(NSHeight(frame)) };
 }
 
-/**
- * Lock video buffer for drawing if it isn't already mapped.
- * @return True on success and false otherwise.
- */
+/** Lock video buffer for drawing if it isn't already mapped. */
 bool VideoDriver_Cocoa::LockVideoBuffer()
 {
 	if (this->buffer_locked) return false;
@@ -347,7 +362,6 @@ void VideoDriver_Cocoa::UpdateVideoModes()
  * Build window and view with a given size.
  * @param width Window width.
  * @param height Window height.
- * @return True on success and false otherwise.
  */
 bool VideoDriver_Cocoa::MakeWindow(int width, int height)
 {
@@ -361,10 +375,14 @@ bool VideoDriver_Cocoa::MakeWindow(int width, int height)
 	NSRect contentRect = NSMakeRect(0, 0, width, height);
 
 	/* Create main window. */
+#ifdef HAVE_OSX_1012_SDK
 	unsigned int style = NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskClosable;
+#else
+	unsigned int style = NSTitledWindowMask | NSResizableWindowMask | NSMiniaturizableWindowMask | NSClosableWindowMask;
+#endif
 	this->window = [ [ OTTD_CocoaWindow alloc ] initWithContentRect:contentRect styleMask:style backing:NSBackingStoreBuffered defer:NO driver:this ];
 	if (this->window == nil) {
-		Debug(Facility::Driver, Severity::Critical, "Could not create the Cocoa window.");
+		Debug(driver, 0, "Could not create the Cocoa window.");
 		this->setup = false;
 		return false;
 	}
@@ -392,7 +410,7 @@ bool VideoDriver_Cocoa::MakeWindow(int width, int height)
 	NSRect view_frame = [ this->window contentRectForFrameRect:[ this->window frame ] ];
 	this->cocoaview = [ [ OTTD_CocoaView alloc ] initWithFrame:view_frame ];
 	if (this->cocoaview == nil) {
-		Debug(Facility::Driver, Severity::Critical, "Could not create the event wrapper view.");
+		Debug(driver, 0, "Could not create the event wrapper view.");
 		this->setup = false;
 		return false;
 	}
@@ -401,7 +419,7 @@ bool VideoDriver_Cocoa::MakeWindow(int width, int height)
 	/* Create content view. */
 	NSView *draw_view = this->AllocateDrawView();
 	if (draw_view == nil) {
-		Debug(Facility::Driver, Severity::Critical, "Could not create the drawing view.");
+		Debug(driver, 0, "Could not create the drawing view.");
 		this->setup = false;
 		return false;
 	}
@@ -431,7 +449,11 @@ bool VideoDriver_Cocoa::MakeWindow(int width, int height)
  */
 bool VideoDriver_Cocoa::PollEvent()
 {
+#ifdef HAVE_OSX_1012_SDK
 	NSEventMask mask = NSEventMaskAny;
+#else
+	NSEventMask mask = NSAnyEventMask;
+#endif
 	NSEvent *event = [ NSApp nextEventMatchingMask:mask untilDate:[ NSDate distantPast ] inMode:NSDefaultRunLoopMode dequeue:YES ];
 
 	if (event == nil) return false;
@@ -445,14 +467,14 @@ void VideoDriver_Cocoa::InputLoop()
 {
 	NSUInteger cur_mods = [ NSEvent modifierFlags ];
 
-	bool old_ctrl_pressed = IsCtrlPressed();
+	bool old_ctrl_pressed = _ctrl_pressed;
 
-	_input_pressed.Set(ControlInput::Ctrl, (cur_mods & ( _settings_client.gui.right_mouse_btn_emulation != RMBE_CONTROL ? NSEventModifierFlagControl : NSEventModifierFlagCommand)) != 0);
-	_input_pressed.Set(ControlInput::Shift, (cur_mods & NSEventModifierFlagShift) != 0);
+	_ctrl_pressed = (cur_mods & ( _settings_client.gui.right_mouse_btn_emulation != RMBE_CONTROL ? NSEventModifierFlagControl : NSEventModifierFlagCommand)) != 0;
+	_shift_pressed = (cur_mods & NSEventModifierFlagShift) != 0;
 
 	this->fast_forward_key_pressed = _tab_is_down;
 
-	if (old_ctrl_pressed != IsCtrlPressed()) HandleCtrlChanged();
+	if (old_ctrl_pressed != _ctrl_pressed) HandleCtrlChanged();
 }
 
 /** Main game loop. */
@@ -477,21 +499,15 @@ void VideoDriver_Cocoa::MainLoopReal()
 }
 
 
-/** Subclass of OTTD_CocoaView to fix Quartz rendering */
+/* Subclass of OTTD_CocoaView to fix Quartz rendering */
 @interface OTTD_QuartzView : NSView {
-	VideoDriver_CocoaQuartz *driver; ///< The driver to fix rendering for.
+	VideoDriver_CocoaQuartz *driver;
 }
 - (instancetype)initWithFrame:(NSRect)frameRect andDriver:(VideoDriver_CocoaQuartz *)drv;
 @end
 
 @implementation OTTD_QuartzView
 
-/**
- * Construct new instance.
- * @param frameRect Size of frame.
- * @param drv Driver to fix rendering for.
- * @return The newly created instance.
- */
 - (instancetype)initWithFrame:(NSRect)frameRect andDriver:(VideoDriver_CocoaQuartz *)drv
 {
 	if (self = [ super initWithFrame:frameRect ]) {
@@ -507,34 +523,21 @@ void VideoDriver_Cocoa::MainLoopReal()
 	return self;
 }
 
-/**
- * Specifies whether the view accepts first responder.
- * @return Always no.
- */
 - (BOOL)acceptsFirstResponder
 {
 	return NO;
 }
 
-/**
- * Specifies whether the view is opaque.
- * @return Always yes.
- */
 - (BOOL)isOpaque
 {
 	return YES;
 }
 
-/**
- * Specifies whether the view wants updates for layer.
- * @return Always yes.
- */
 - (BOOL)wantsUpdateLayer
 {
 	return YES;
 }
 
-/** Updates the layer based on driver data. */
 - (void)updateLayer
 {
 	if (driver->cgcontext == nullptr) return;
@@ -545,7 +548,6 @@ void VideoDriver_Cocoa::MainLoopReal()
 	CGImageRelease(fullImage);
 }
 
-/** Updates members with new values after changes in driver. */
 - (void)viewDidChangeBackingProperties
 {
 	[ super viewDidChangeBackingProperties ];
@@ -555,15 +557,10 @@ void VideoDriver_Cocoa::MainLoopReal()
 
 @end
 
-/** Register the cocoa video driver. */
+
 static FVideoDriver_CocoaQuartz iFVideoDriver_CocoaQuartz;
 
-/**
- * Clear buffer to opaque black.
- * @param buffer Pointer to the buffer.
- * @param pitch Width of the buffer.
- * @param height Height of the buffer.
- */
+/** Clear buffer to opaque black. */
 static void ClearWindowBuffer(uint32_t *buffer, uint32_t pitch, uint32_t height)
 {
 	uint32_t fill = Colour(0, 0, 0).data;
@@ -631,7 +628,8 @@ NSView *VideoDriver_CocoaQuartz::AllocateDrawView()
 	return [ [ OTTD_QuartzView alloc ] initWithFrame:[ this->cocoaview bounds ] andDriver:this ];
 }
 
-void VideoDriver_CocoaQuartz::AllocateBackingStore([[maybe_unused]] bool force)
+/** Resize the window. */
+void VideoDriver_CocoaQuartz::AllocateBackingStore(bool)
 {
 	if (this->window == nil || this->cocoaview == nil || this->setup) return;
 
@@ -705,11 +703,7 @@ void VideoDriver_CocoaQuartz::BlitIndexedToView32(int left, int top, int right, 
 	}
 }
 
-/**
- * Update the palette
- * @param first_colour Index of first colour to update.
- * @param num_colours How many colours to update, should be greater than 0.
- */
+/** Update the palette */
 void VideoDriver_CocoaQuartz::UpdatePalette(uint first_colour, uint num_colours)
 {
 	if (this->buffer_depth != 8) return;
@@ -751,7 +745,7 @@ void VideoDriver_CocoaQuartz::CheckPaletteAnim()
 /** Draw window */
 void VideoDriver_CocoaQuartz::Paint()
 {
-	PerformanceMeasurer framerate(PerformanceElement::Video);
+	PerformanceMeasurer framerate(PFE_VIDEO);
 
 	/* Check if we need to do anything */
 	if (IsEmptyRect(this->dirty_rect) || [ this->window isMiniaturized ]) return;
@@ -781,4 +775,4 @@ void VideoDriver_CocoaQuartz::Paint()
 	this->dirty_rect = {};
 }
 
-#endif /* WITH_COCOA or DOXYGEN_API */
+#endif /* WITH_COCOA */

@@ -10,9 +10,8 @@
 #include "../stdafx.h"
 
 #include "core/network_game_info.h"
-#include "network_gamelist.h"
 #include "network_query.h"
-#include "../debug.h"
+#include "network_gamelist.h"
 
 #include "../safeguards.h"
 
@@ -20,13 +19,13 @@ std::vector<std::unique_ptr<QueryNetworkGameSocketHandler>> QueryNetworkGameSock
 
 NetworkRecvStatus QueryNetworkGameSocketHandler::CloseConnection(NetworkRecvStatus status)
 {
-	assert(status != NetworkRecvStatus::Okay);
+	assert(status != NETWORK_RECV_STATUS_OKAY);
 	assert(this->sock != INVALID_SOCKET);
 
 	/* Connection is closed, but we never received a packet. Must be offline. */
 	NetworkGame *item = NetworkGameListAddItem(this->connection_string);
 	if (item->refreshing) {
-		item->status = NetworkGameStatus::Offline;
+		item->status = NGLS_OFFLINE;
 		item->refreshing = false;
 
 		UpdateNetworkGameWindow();
@@ -37,7 +36,6 @@ NetworkRecvStatus QueryNetworkGameSocketHandler::CloseConnection(NetworkRecvStat
 
 /**
  * Check the connection's state, i.e. is the connection still up?
- * @return \c true if the connection remains valid, otherwise it will be closed.
  */
 bool QueryNetworkGameSocketHandler::CheckConnection()
 {
@@ -45,8 +43,8 @@ bool QueryNetworkGameSocketHandler::CheckConnection()
 
 	/* If there was no response in 5 seconds, terminate the query. */
 	if (lag > std::chrono::seconds(5)) {
-		Debug(Facility::Net, Severity::Critical, "Timeout while waiting for response from {}", this->connection_string);
-		this->CloseConnection(NetworkRecvStatus::ConnectionLost);
+		Debug(net, 0, "Timeout while waiting for response from {}", this->connection_string);
+		this->CloseConnection(NETWORK_RECV_STATUS_CONNECTION_LOST);
 		return false;
 	}
 
@@ -62,7 +60,7 @@ bool QueryNetworkGameSocketHandler::Receive()
 {
 	if (this->CanSendReceive()) {
 		NetworkRecvStatus res = this->ReceivePackets();
-		if (res != NetworkRecvStatus::Okay) {
+		if (res != NETWORK_RECV_STATUS_OKAY) {
 			this->CloseConnection(res);
 			return false;
 		}
@@ -78,45 +76,44 @@ void QueryNetworkGameSocketHandler::Send()
 
 /**
  * Query the server for server information.
- * @return The status the network should have.
  */
 NetworkRecvStatus QueryNetworkGameSocketHandler::SendGameInfo()
 {
-	Debug(Facility::Net, Severity::Trace3, "Query::SendGameInfo()");
+	Debug(net, 9, "Query::SendGameInfo()");
 
-	this->SendPacket(std::make_unique<Packet>(this, PacketGameType::ClientGameInfo));
-	return NetworkRecvStatus::Okay;
+	this->SendPacket(std::make_unique<Packet>(this, PACKET_CLIENT_GAME_INFO));
+	return NETWORK_RECV_STATUS_OKAY;
 }
 
-NetworkRecvStatus QueryNetworkGameSocketHandler::ReceiveServerFull(Packet &)
+NetworkRecvStatus QueryNetworkGameSocketHandler::Receive_SERVER_FULL(Packet &)
 {
-	Debug(Facility::Net, Severity::Trace3, "Query::ReceiveServerFull()");
+	Debug(net, 9, "Query::Receive_SERVER_FULL()");
 
 	NetworkGame *item = NetworkGameListAddItem(this->connection_string);
-	item->status = NetworkGameStatus::Full;
+	item->status = NGLS_FULL;
 	item->refreshing = false;
 
 	UpdateNetworkGameWindow();
 
-	return NetworkRecvStatus::CloseQuery;
+	return NETWORK_RECV_STATUS_CLOSE_QUERY;
 }
 
-NetworkRecvStatus QueryNetworkGameSocketHandler::ReceiveServerBanned(Packet &)
+NetworkRecvStatus QueryNetworkGameSocketHandler::Receive_SERVER_BANNED(Packet &)
 {
-	Debug(Facility::Net, Severity::Trace3, "Query::ReceiveServerBanned()");
+	Debug(net, 9, "Query::Receive_SERVER_BANNED()");
 
 	NetworkGame *item = NetworkGameListAddItem(this->connection_string);
-	item->status = NetworkGameStatus::Banned;
+	item->status = NGLS_BANNED;
 	item->refreshing = false;
 
 	UpdateNetworkGameWindow();
 
-	return NetworkRecvStatus::CloseQuery;
+	return NETWORK_RECV_STATUS_CLOSE_QUERY;
 }
 
-NetworkRecvStatus QueryNetworkGameSocketHandler::ReceiveServerGameInfo(Packet &p)
+NetworkRecvStatus QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO(Packet &p)
 {
-	Debug(Facility::Net, Severity::Trace3, "Query::ReceiveServerGameInfo()");
+	Debug(net, 9, "Query::Receive_SERVER_GAME_INFO()");
 
 	NetworkGame *item = NetworkGameListAddItem(this->connection_string);
 
@@ -127,36 +124,36 @@ NetworkRecvStatus QueryNetworkGameSocketHandler::ReceiveServerGameInfo(Packet &p
 	/* Check for compatibility with the client. */
 	CheckGameCompatibility(item->info);
 	/* Ensure we consider the server online. */
-	item->status = NetworkGameStatus::Online;
+	item->status = NGLS_ONLINE;
 	item->refreshing = false;
 
 	UpdateNetworkGameWindow();
 
-	return NetworkRecvStatus::CloseQuery;
+	return NETWORK_RECV_STATUS_CLOSE_QUERY;
 }
 
-NetworkRecvStatus QueryNetworkGameSocketHandler::ReceiveServerError(Packet &p)
+NetworkRecvStatus QueryNetworkGameSocketHandler::Receive_SERVER_ERROR(Packet &p)
 {
-	NetworkErrorCode error = static_cast<NetworkErrorCode>(p.Recv_uint8());
+	NetworkErrorCode error = (NetworkErrorCode)p.Recv_uint8();
 
-	Debug(Facility::Net, Severity::Trace3, "Query::ReceiveServerError(): error={}", error);
+	Debug(net, 9, "Query::Receive_SERVER_ERROR(): error={}", error);
 
 	NetworkGame *item = NetworkGameListAddItem(this->connection_string);
 
-	if (error == NetworkErrorCode::NotExpected) {
+	if (error == NETWORK_ERROR_NOT_EXPECTED) {
 		/* If we query a server that is 1.11.1 or older, we get an
-		 * NetworkErrorCode::NotExpected on requesting the game info. Show to the
+		 * NETWORK_ERROR_NOT_EXPECTED on requesting the game info. Show to the
 		 * user this server is too old to query.
 		 */
-		item->status = NetworkGameStatus::TooOld;
+		item->status = NGLS_TOO_OLD;
 	} else {
-		item->status = NetworkGameStatus::Offline;
+		item->status = NGLS_OFFLINE;
 	}
 	item->refreshing = false;
 
 	UpdateNetworkGameWindow();
 
-	return NetworkRecvStatus::CloseQuery;
+	return NETWORK_RECV_STATUS_CLOSE_QUERY;
 }
 
 /**

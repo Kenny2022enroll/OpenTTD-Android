@@ -9,8 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_industrytypelist.hpp"
-#include "script_industrytype.hpp"
-#include "../../industry_type.h"
+#include "../../industry.h"
 
 #include "../../safeguards.h"
 

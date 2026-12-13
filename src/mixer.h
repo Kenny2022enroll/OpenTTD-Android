@@ -20,8 +20,7 @@ struct MixerChannel;
  */
 typedef void(*MxStreamCallback)(int16_t *buffer, size_t samples);
 
-void MxInitialize(uint rate);
-uint32_t MxGetRate();
+bool MxInitialize(uint rate);
 void MxMixSamples(void *buffer, uint samples);
 
 MixerChannel *MxAllocateChannel();

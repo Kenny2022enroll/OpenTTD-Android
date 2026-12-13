@@ -18,7 +18,6 @@ add_files(
 
 add_files(
     font_android.cpp
-    font_unix.h
     CONDITION ANDROID AND FREETYPE_FOUND
 )
 

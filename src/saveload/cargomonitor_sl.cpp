@@ -19,18 +19,18 @@
 /** Temporary storage of cargo monitoring data for loading or saving it. */
 struct TempStorage {
 	CargoMonitorID number;
-	OverflowSafeInt32 amount;
+	uint32_t amount;
 };
 
 /** Description of the #TempStorage structure for the purpose of load and save. */
 static const SaveLoad _cargomonitor_pair_desc[] = {
-	SaveLoad::Variable<VarFileType::U32>("number", SLE_OBJECT_ADDRESS(TempStorage, number)),
-	SaveLoad::Variable<VarFileType::U32>("amount", SLE_OBJECT_ADDRESS(TempStorage, amount)),
+	SLE_VAR(TempStorage, number, SLE_UINT32),
+	SLE_VAR(TempStorage, amount, SLE_UINT32),
 };
 
 static CargoMonitorID FixupCargoMonitor(CargoMonitorID number)
 {
-	/* Between SaveLoadVersion::ExtendCargotypes and SaveLoadVersion::FixCargoMonitor, the
+	/* Between SLV_EXTEND_CARGOTYPES and SLV_FIX_CARGO_MONITOR, the
 	 * CargoMonitorID structure had insufficient packing for more
 	 * than 32 cargo types. Here we have to shuffle bits to account
 	 * for the change.
@@ -45,7 +45,7 @@ static CargoMonitorID FixupCargoMonitor(CargoMonitorID number)
 
 /** #_cargo_deliveries monitoring map. */
 struct CMDLChunkHandler : ChunkHandler {
-	CMDLChunkHandler() : ChunkHandler("CMDL", ChunkType::Table) {}
+	CMDLChunkHandler() : ChunkHandler('CMDL', CH_TABLE) {}
 
 	void Save() const override
 	{
@@ -72,7 +72,7 @@ struct CMDLChunkHandler : ChunkHandler {
 		const std::vector<SaveLoad> slt = SlCompatTableHeader(_cargomonitor_pair_desc, _cargomonitor_pair_sl_compat);
 
 		TempStorage storage;
-		bool fix = IsSavegameVersionBefore(SaveLoadVersion::FixCargoMonitor);
+		bool fix = IsSavegameVersionBefore(SLV_FIX_CARGO_MONITOR);
 
 		ClearCargoDeliveryMonitoring();
 		for (;;) {
@@ -88,7 +88,7 @@ struct CMDLChunkHandler : ChunkHandler {
 
 /** #_cargo_pickups monitoring map. */
 struct CMPUChunkHandler : ChunkHandler {
-	CMPUChunkHandler() : ChunkHandler("CMPU", ChunkType::Table) {}
+	CMPUChunkHandler() : ChunkHandler('CMPU', CH_TABLE) {}
 
 	void Save() const override
 	{
@@ -115,7 +115,7 @@ struct CMPUChunkHandler : ChunkHandler {
 		const std::vector<SaveLoad> slt = SlCompatTableHeader(_cargomonitor_pair_desc, _cargomonitor_pair_sl_compat);
 
 		TempStorage storage;
-		bool fix = IsSavegameVersionBefore(SaveLoadVersion::FixCargoMonitor);
+		bool fix = IsSavegameVersionBefore(SLV_FIX_CARGO_MONITOR);
 
 		ClearCargoPickupMonitoring();
 		for (;;) {

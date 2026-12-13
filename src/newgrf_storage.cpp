@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "newgrf_storage.h"
 #include "core/pool_func.hpp"
-#include "string_func.h"
 #include "debug.h"
 
 #include "safeguards.h"
@@ -25,7 +24,9 @@ bool BasePersistentStorageArray::gameloop;
 bool BasePersistentStorageArray::command;
 bool BasePersistentStorageArray::testmode;
 
-/** Remove references to us. */
+/**
+ * Remove references to use.
+ */
 BasePersistentStorageArray::~BasePersistentStorageArray()
 {
 	_changed_storage_arrays->erase(this);
@@ -89,7 +90,7 @@ void AddChangedPersistentStorage(BasePersistentStorageArray *storage)
 
 	/* Discard all temporary changes */
 	for (auto &it : *_changed_storage_arrays) {
-		Debug(Facility::Desync, Severity::Warning, "warning: discarding persistent storage changes: Feature {}, GrfID {}, Tile {}", it->feature, FormatArrayAsHex(it->grfid), it->tile);
+		Debug(desync, 2, "warning: discarding persistent storage changes: Feature {}, GrfID {:08X}, Tile {}", it->feature, std::byteswap(it->grfid), it->tile);
 		it->ClearChanges();
 	}
 	_changed_storage_arrays->clear();

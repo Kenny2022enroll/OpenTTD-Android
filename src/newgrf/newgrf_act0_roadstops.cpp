@@ -25,7 +25,7 @@
  */
 static ChangeInfoResult IgnoreRoadStopProperty(uint prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	switch (prop) {
 		case 0x09:
@@ -59,7 +59,7 @@ static ChangeInfoResult IgnoreRoadStopProperty(uint prop, ByteReader &buf)
 			break;
 
 		default:
-			ret = ChangeInfoResult::Unknown;
+			ret = CIR_UNKNOWN;
 			break;
 	}
 
@@ -68,11 +68,11 @@ static ChangeInfoResult IgnoreRoadStopProperty(uint prop, ByteReader &buf)
 
 static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	if (last > NUM_ROADSTOPS_PER_GRF) {
-		GrfMsg(Severity::Error, "RoadStopChangeInfo: RoadStop {} is invalid, max {}, ignoring", last, NUM_ROADSTOPS_PER_GRF);
-		return ChangeInfoResult::InvalidId;
+		GrfMsg(1, "RoadStopChangeInfo: RoadStop {} is invalid, max {}, ignoring", last, NUM_ROADSTOPS_PER_GRF);
+		return CIR_INVALID_ID;
 	}
 
 	if (_cur_gps.grffile->roadstops.size() < last) _cur_gps.grffile->roadstops.resize(last);
@@ -81,23 +81,25 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 		auto &rs = _cur_gps.grffile->roadstops[id];
 
 		if (rs == nullptr && prop != 0x08) {
-			GrfMsg(Severity::Error, "RoadStopChangeInfo: Attempt to modify undefined road stop {}, ignoring", id);
+			GrfMsg(1, "RoadStopChangeInfo: Attempt to modify undefined road stop {}, ignoring", id);
 			ChangeInfoResult cir = IgnoreRoadStopProperty(prop, buf);
 			if (cir > ret) ret = cir;
 			continue;
 		}
 
 		switch (prop) {
-			case 0x08: // Road Stop Class ID
+			case 0x08: { // Road Stop Class ID
 				if (rs == nullptr) {
 					rs = std::make_unique<RoadStopSpec>();
 				}
 
-				rs->class_index = RoadStopClass::Allocate(buf.ReadLabel<RoadStopClass::GlobalID>());
+				uint32_t classid = buf.ReadDWord();
+				rs->class_index = RoadStopClass::Allocate(std::byteswap(classid));
 				break;
+			}
 
 			case 0x09: // Road stop type
-				rs->stop_type = RoadStopAvailabilityType{buf.ReadByte()};
+				rs->stop_type = (RoadStopAvailabilityType)buf.ReadByte();
 				break;
 
 			case 0x0A: // Road Stop Name
@@ -109,7 +111,7 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 				break;
 
 			case 0x0C: // The draw modes
-				rs->draw_mode = RoadStopDrawModes{buf.ReadByte()};
+				rs->draw_mode = static_cast<RoadStopDrawModes>(buf.ReadByte());
 				break;
 
 			case 0x0D: // Cargo types for random triggers
@@ -118,7 +120,7 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 
 			case 0x0E: // Animation info
 				rs->animation.frames = buf.ReadByte();
-				rs->animation.status = AnimationStatus{buf.ReadByte()};
+				rs->animation.status = static_cast<AnimationStatus>(buf.ReadByte());
 				break;
 
 			case 0x0F: // Animation speed
@@ -126,15 +128,15 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 				break;
 
 			case 0x10: // Animation triggers
-				rs->animation.triggers = StationAnimationTriggers{buf.ReadWord()};
+				rs->animation.triggers = static_cast<StationAnimationTriggers>(buf.ReadWord());
 				break;
 
 			case 0x11: // Callback mask
-				rs->callback_mask = RoadStopCallbackMasks{buf.ReadByte()};
+				rs->callback_mask = static_cast<RoadStopCallbackMasks>(buf.ReadByte());
 				break;
 
 			case 0x12: // General flags
-				rs->flags = static_cast<RoadStopSpecFlags>(buf.ReadDWord()); // Future-proofing, size this as 4 bytes, but we only need one byte's worth of flags at present
+				rs->flags = static_cast<RoadStopSpecFlags>(buf.ReadDWord()); // Future-proofing, size this as 4 bytes, but we only need two byte's worth of flags at present
 				break;
 
 			case 0x13: { // Minimum bridge height for each of the roadstop's tile layouts.
@@ -167,11 +169,11 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 				break;
 
 			case 0x16: // Badge list
-				rs->badges = ReadBadgeList(buf, GrfSpecFeature::RoadStops);
+				rs->badges = ReadBadgeList(buf, GSF_ROADSTOPS);
 				break;
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -179,7 +181,5 @@ static ChangeInfoResult RoadStopChangeInfo(uint first, uint last, int prop, Byte
 	return ret;
 }
 
-/** @copybrief GrfChangeInfoHandler::Reserve @return Always ChangeInfoResult::Unhandled. */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::RoadStops>::Reserve(uint, uint, int, ByteReader &) { return ChangeInfoResult::Unhandled; }
-/** @copydoc GrfChangeInfoHandler::Activation */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::RoadStops>::Activation(uint first, uint last, int prop, ByteReader &buf) { return RoadStopChangeInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_ROADSTOPS>::Reserve(uint, uint, int, ByteReader &) { return CIR_UNHANDLED; }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_ROADSTOPS>::Activation(uint first, uint last, int prop, ByteReader &buf) { return RoadStopChangeInfo(first, last, prop, buf); }

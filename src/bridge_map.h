@@ -10,20 +10,20 @@
 #ifndef BRIDGE_MAP_H
 #define BRIDGE_MAP_H
 
-#include "bridge_type.h"
 #include "rail_map.h"
 #include "road_map.h"
+#include "bridge.h"
 #include "water_map.h"
 
 /**
  * Checks if this is a bridge, instead of a tunnel
  * @param t The tile to analyze
- * @pre IsTileType(t, TileType::TunnelBridge)
+ * @pre IsTileType(t, MP_TUNNELBRIDGE)
  * @return true if the structure is a bridge one
  */
 inline bool IsBridge(Tile t)
 {
-	assert(IsTileType(t, TileType::TunnelBridge));
+	assert(IsTileType(t, MP_TUNNELBRIDGE));
 	return HasBit(t.m5(), 7);
 }
 
@@ -34,7 +34,7 @@ inline bool IsBridge(Tile t)
  */
 inline bool IsBridgeTile(Tile t)
 {
-	return IsTileType(t, TileType::TunnelBridge) && IsBridge(t);
+	return IsTileType(t, MP_TUNNELBRIDGE) && IsBridge(t);
 }
 
 /**
@@ -68,7 +68,7 @@ inline BridgeType GetBridgeType(Tile t)
 inline Axis GetBridgeAxis(Tile t)
 {
 	assert(IsBridgeAbove(t));
-	return static_cast<Axis>(GB(t.type(), 2, 2) - 1);
+	return (Axis)(GB(t.type(), 2, 2) - 1);
 }
 
 TileIndex GetNorthernBridgeEnd(TileIndex t);
@@ -93,7 +93,7 @@ inline int GetBridgePixelHeight(TileIndex tile)
  */
 inline void ClearSingleBridgeMiddle(Tile t, Axis a)
 {
-	ClrBit(t.type(), 2 + to_underlying(a));
+	ClrBit(t.type(), 2 + a);
 }
 
 /**
@@ -102,8 +102,8 @@ inline void ClearSingleBridgeMiddle(Tile t, Axis a)
  */
 inline void ClearBridgeMiddle(Tile t)
 {
-	ClearSingleBridgeMiddle(t, Axis::X);
-	ClearSingleBridgeMiddle(t, Axis::Y);
+	ClearSingleBridgeMiddle(t, AXIS_X);
+	ClearSingleBridgeMiddle(t, AXIS_Y);
 }
 
 /**
@@ -113,7 +113,7 @@ inline void ClearBridgeMiddle(Tile t)
  */
 inline void SetBridgeMiddle(Tile t, Axis a)
 {
-	SetBit(t.type(), 2 + to_underlying(a));
+	SetBit(t.type(), 2 + a);
 }
 
 /**
@@ -127,13 +127,13 @@ inline void SetBridgeMiddle(Tile t, Axis a)
  */
 inline void MakeBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, TransportType tt)
 {
-	SetTileType(t, TileType::TunnelBridge);
+	SetTileType(t, MP_TUNNELBRIDGE);
 	SetTileOwner(t, o);
 	SetDockingTile(t, false);
 	t.m2() = 0;
 	t.m3() = 0;
 	t.m4() = 0;
-	t.m5() = 1 << 7 | to_underlying(tt) << 2 | to_underlying(d);
+	t.m5() = 1 << 7 | tt << 2 | d;
 	SB(t.m6(), 2, 4, bridgetype);
 	SB(t.m6(), 6, 2, 0);
 	t.m7() = 0;
@@ -153,9 +153,9 @@ inline void MakeBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection
  */
 inline void MakeRoadBridgeRamp(Tile t, Owner o, Owner owner_road, Owner owner_tram, BridgeType bridgetype, DiagDirection d, RoadType road_rt, RoadType tram_rt)
 {
-	MakeBridgeRamp(t, o, bridgetype, d, TransportType::Road);
-	SetRoadOwner(t, RoadTramType::Road, owner_road);
-	if (owner_tram != OWNER_TOWN) SetRoadOwner(t, RoadTramType::Tram, owner_tram);
+	MakeBridgeRamp(t, o, bridgetype, d, TRANSPORT_ROAD);
+	SetRoadOwner(t, RTT_ROAD, owner_road);
+	if (owner_tram != OWNER_TOWN) SetRoadOwner(t, RTT_TRAM, owner_tram);
 	SetRoadTypes(t, road_rt, tram_rt);
 }
 
@@ -169,7 +169,7 @@ inline void MakeRoadBridgeRamp(Tile t, Owner o, Owner owner_road, Owner owner_tr
  */
 inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, RailType rt)
 {
-	MakeBridgeRamp(t, o, bridgetype, d, TransportType::Rail);
+	MakeBridgeRamp(t, o, bridgetype, d, TRANSPORT_RAIL);
 	SetRailType(t, rt);
 }
 
@@ -181,7 +181,7 @@ inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirec
  */
 inline void MakeAqueductBridgeRamp(Tile t, Owner o, DiagDirection d)
 {
-	MakeBridgeRamp(t, o, 0, d, TransportType::Water);
+	MakeBridgeRamp(t, o, 0, d, TRANSPORT_WATER);
 }
 
 #endif /* BRIDGE_MAP_H */

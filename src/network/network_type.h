@@ -19,31 +19,31 @@ static const uint MAX_CLIENTS = 255;
 /**
  * Vehicletypes in the order they are send in info packets.
  */
-enum class NetworkVehicleType : uint8_t {
-	Train = 0, ///< A train.
-	Truck, ///< A road vehicle that stops at truck stops
-	Bus, ///< A road vehicle that stops at bus stops.
-	Aircraft, ///< An airplane or helicopter.
-	Ship, ///< A ship.
+enum NetworkVehicleType : uint8_t {
+	NETWORK_VEH_TRAIN = 0,
+	NETWORK_VEH_LORRY,
+	NETWORK_VEH_BUS,
+	NETWORK_VEH_PLANE,
+	NETWORK_VEH_SHIP,
 
-	End ///< End marker for array sizes.
+	NETWORK_VEH_END
 };
 
 /**
  * Game type the server can be using.
  * Used on the network protocol to communicate with Game Coordinator.
  */
-enum class ServerGameType : uint8_t {
-	Local = 0, ///< Do not communicate with the game coordinator.
-	Public, ///< The game is publicly accessible.
-	InviteOnly, ///< The game can be accessed if you know the invite code.
+enum ServerGameType : uint8_t {
+	SERVER_GAME_TYPE_LOCAL = 0,
+	SERVER_GAME_TYPE_PUBLIC,
+	SERVER_GAME_TYPE_INVITE_ONLY,
 };
 
 /** 'Unique' identifier to be given to clients */
-enum class ClientID : uint32_t {
-	Invalid = 0, ///< Client is not part of anything
-	Server = 1, ///< Servers always have this ID
-	First = 2, ///< The first client ID
+enum ClientID : uint32_t {
+	INVALID_CLIENT_ID = 0, ///< Client is not part of anything
+	CLIENT_ID_SERVER  = 1, ///< Servers always have this ID
+	CLIENT_ID_FIRST   = 2, ///< The first client ID
 };
 
 /** Indices into the client related pools */
@@ -54,10 +54,9 @@ using AdminID = PoolID<uint8_t, struct AdminIDTag, 16, 0xFF>;
 
 /** Simple calculated statistics of a company */
 struct NetworkCompanyStats {
-	/** Array indexed by NetworkVehicleType. */
-	using NetworkVehicleTypeArray = EnumIndexArray<uint16_t, NetworkVehicleType, NetworkVehicleType::End>;
-	NetworkVehicleTypeArray num_vehicle; ///< How many vehicles are there of this type?
-	NetworkVehicleTypeArray num_station; ///< How many stations are there of this type?
+	uint16_t num_vehicle[NETWORK_VEH_END];            ///< How many vehicles are there of this type?
+	uint16_t num_station[NETWORK_VEH_END];            ///< How many stations are there of this type?
+	bool ai;                                        ///< Is this company an AI
 };
 
 struct NetworkClientInfo;
@@ -66,64 +65,67 @@ struct NetworkClientInfo;
  * Destination of our chat messages.
  * @warning The values of the enum items are part of the admin network API. Only append at the end.
  */
-enum class NetworkChatDestinationType : uint8_t {
-	Broadcast, ///< Send message/notice to all clients (All)
-	Team, ///< Send message/notice to everyone playing the same company (Team)
-	Client, ///< Send message/notice to only a certain client (Private)
+enum DestType : uint8_t {
+	DESTTYPE_BROADCAST, ///< Send message/notice to all clients (All)
+	DESTTYPE_TEAM,      ///< Send message/notice to everyone playing the same company (Team)
+	DESTTYPE_CLIENT,    ///< Send message/notice to only a certain client (Private)
 };
+DECLARE_ENUM_AS_ADDABLE(DestType)
 
 /**
  * Actions that can be used for NetworkTextMessage.
  * @warning The values of the enum items are part of the admin network API. Only append at the end.
  */
-enum class NetworkAction : uint8_t {
-	ClientJoin, ///< A client joined the server.
-	ClientLeave, ///< A client left the server.
-	ServerMessage, ///< The server sent a message.
-	ChatBroadcast, ///< A chat broadcast to all clients.
-	ChatTeam, ///< A chat sent to all clients of a team/company.
-	ChatClient, ///< A chat sent to a specific client.
-	GiveMoney, ///< A company was given money.
-	ClientNameChange, ///< A client changed their name.
-	CompanySpectator, ///< A client joined the spectators.
-	CompanyJoin, ///< A client joined an existing company.
-	CompanyNew, ///< A client created an joined a new company.
-	ClientKicked, ///< A client got kicked.
-	ChatExternal, ///< An external application sent a message over the admin port.
+enum NetworkAction : uint8_t {
+	NETWORK_ACTION_JOIN,
+	NETWORK_ACTION_LEAVE,
+	NETWORK_ACTION_SERVER_MESSAGE,
+	NETWORK_ACTION_CHAT,
+	NETWORK_ACTION_CHAT_COMPANY,
+	NETWORK_ACTION_CHAT_CLIENT,
+	NETWORK_ACTION_GIVE_MONEY,
+	NETWORK_ACTION_NAME_CHANGE,
+	NETWORK_ACTION_COMPANY_SPECTATOR,
+	NETWORK_ACTION_COMPANY_JOIN,
+	NETWORK_ACTION_COMPANY_NEW,
+	NETWORK_ACTION_KICKED,
+	NETWORK_ACTION_EXTERNAL_CHAT,
 };
 
 /**
  * The error codes we send around in the protocols.
  * @warning The values of the enum items are part of the admin network API. Only append at the end.
  */
-enum class NetworkErrorCode : uint8_t {
-	General, ///< Fallback error code in case nothing matches.
+enum NetworkErrorCode : uint8_t {
+	NETWORK_ERROR_GENERAL, // Try to use this one like never
 
-	Desync, ///< Client tells that they desynced.
-	SavegameFailed, ///< Client tells they could not load the savegame.
-	ConnectionLost, ///< Connection to the client was lost.
-	IllegalPacket, ///< A packet was received that has invalid content.
-	NewGRFMismatch, ///< Client does not have the right NewGRFs.
+	/* Signals from clients */
+	NETWORK_ERROR_DESYNC,
+	NETWORK_ERROR_SAVEGAME_FAILED,
+	NETWORK_ERROR_CONNECTION_LOST,
+	NETWORK_ERROR_ILLEGAL_PACKET,
+	NETWORK_ERROR_NEWGRF_MISMATCH,
 
-	NotAuthorized, ///< The client tried to do something there are not authorized to.
-	NotExpected, ///< The request/packet was not expected in the current state.
-	WrongRevision, ///< The client is using the wrong revision.
-	NameInUse, ///< The client has a duplicate name (and we couldn't make it unique).
-	WrongPassword, ///< The client entered a wrong password.
-	CompanyMismatch, ///< The client was impersonating another company.
-	Kicked, ///< The client got kicked.
-	Cheater, ///< The client is trying control companies in a way they are not supposed to.
-	ServerFull, ///< The server is full.
-	TooManyCommands, ///< The client has sent too many commands in a short time.
-	TimeoutPassword, ///< The client has timed out providing a password.
-	TimeoutComputer, ///< The client has timed out because the computer could not keep up with the server.
-	TimeoutMap, ///< The client has timed out because it took too long to download the map.
-	TimeoutJoin, ///< The client has timed out because getting up to speed with the server failed.
-	InvalidClientName, ///< The client tried to set an invalid name.
-	NotOnAllowList, ///< The client is not on the allow list.
-	NoAuthenticationMethodAvailable, ///< The client and server could not find a common authentication method.
+	/* Signals from servers */
+	NETWORK_ERROR_NOT_AUTHORIZED,
+	NETWORK_ERROR_NOT_EXPECTED,
+	NETWORK_ERROR_WRONG_REVISION,
+	NETWORK_ERROR_NAME_IN_USE,
+	NETWORK_ERROR_WRONG_PASSWORD,
+	NETWORK_ERROR_COMPANY_MISMATCH, // Happens in CLIENT_COMMAND
+	NETWORK_ERROR_KICKED,
+	NETWORK_ERROR_CHEATER,
+	NETWORK_ERROR_FULL,
+	NETWORK_ERROR_TOO_MANY_COMMANDS,
+	NETWORK_ERROR_TIMEOUT_PASSWORD,
+	NETWORK_ERROR_TIMEOUT_COMPUTER,
+	NETWORK_ERROR_TIMEOUT_MAP,
+	NETWORK_ERROR_TIMEOUT_JOIN,
+	NETWORK_ERROR_INVALID_CLIENT_NAME,
+	NETWORK_ERROR_NOT_ON_ALLOW_LIST,
+	NETWORK_ERROR_NO_AUTHENTICATION_METHOD_AVAILABLE,
 
-	/* When adding elements to this enumeration, update the mapping in GetLongNetworkErrorString and GetNetworkErrorMsg. */
+	NETWORK_ERROR_END,
 };
 
 /**

@@ -524,7 +524,6 @@ STR_GRAPH_CARGO_PAYMENT_CARGO                                   :{TINY_FONT}{BLA
 
 
 
-
 STR_GRAPH_PERFORMANCE_DETAIL_TOOLTIP                            :{BLACK}सविस्तर कामगिरी रेटिंग दाखवा
 
 # Graph key window
@@ -798,8 +797,6 @@ STR_CONFIG_SETTING_REALISTIC                                    :खरेखु
 
 
 
-###length 3
-
 
 
 ###setting-zero-is-special
@@ -867,8 +864,6 @@ STR_CONFIG_SETTING_WARN_LOST_VEHICLE                            : वाहन �
 ###setting-zero-is-special
 
 
-###setting-zero-is-special
-
 
 ###length 2
 
@@ -887,9 +882,6 @@ STR_CONFIG_SETTING_WARN_LOST_VEHICLE                            : वाहन �
 
 
 
-
-
-###length 4
 
 ###length 4
 
@@ -995,9 +987,6 @@ STR_CONFIG_SETTING_COMMAND_PAUSE_LEVEL_ALL_ACTIONS              :सर्व �
 
 
 
-
-
-
 ###length 3
 
 
@@ -1060,7 +1049,7 @@ STR_CONFIG_SETTING_STATUSBAR_POS                                :स्टेट
 
 # Config errors
 
-# Video initialization errors
+# Video initalization errors
 
 # Intro window
 
@@ -1129,7 +1118,7 @@ STR_NETWORK_SERVER_LIST_DATE_CAPTION                            :{BLACK}ति�
 STR_NETWORK_CONNECTING_DOWNLOADING_1                            :{BLACK}आत्तापर्यंत {BYTES} डाऊनलोड झाल्या आहेत.
 STR_NETWORK_CONNECTING_DOWNLOADING_2                            :{BLACK}{BYTES} / {BYTES} डाऊनलोड झालं आहे
 
-###length 6
+###length 8
 
 
 
@@ -1201,8 +1190,6 @@ STR_NETWORK_SERVER_MESSAGE                                      :*** {STRING}
 # Rail waypoint construction window
 
 # Rail station construction window
-
-
 
 
 
@@ -1422,7 +1409,6 @@ STR_LOCAL_AUTHORITY_COMPANY_RATING                              :{YELLOW}{COMPAN
 STR_GOALS_TEXT                                                  :{ORANGE}{STRING}
 
 # Goal question window
-###length 4
 
 # Goal Question button list
 ###length 18
@@ -1438,7 +1424,6 @@ STR_STATION_LIST_WAYPOINT                                       :{YELLOW}{WAYPOI
 # Station view window
 STR_STATION_VIEW_CAPTION                                        :{WHITE}{STATION} {STATION_FEATURES}
 STR_STATION_VIEW_WAITING_CARGO                                  :{WHITE}{CARGO_LONG}
-
 
 
 
@@ -1553,8 +1538,6 @@ STR_PURCHASE_INFO_COST                                          :{BLACK}कि�
 STR_PURCHASE_INFO_WEIGHT_CWEIGHT                                :{BLACK}वजन: {GOLD}{WEIGHT_SHORT} ({WEIGHT_SHORT})
 STR_PURCHASE_INFO_COST_SPEED                                    :{BLACK}किंमत: {GOLD}{CURRENCY_LONG}{BLACK} गती: {GOLD}{VELOCITY}
 
-# Vehicle sort details
-
 ###length 3
 
 ###length VEHICLE_TYPES
@@ -1613,7 +1596,6 @@ STR_DEPOT_VEHICLE_TOOLTIP_CARGO                                 :{}{CARGO_LONG} 
 
 
 # Engine preview window
-
 
 
 
@@ -1680,8 +1662,6 @@ STR_VEHICLE_VIEW_CAPTION                                        :{WHITE}{VEHICLE
 
 
 
-
-
 # Vehicle refit
 
 ###length VEHICLE_TYPES
@@ -1707,7 +1687,7 @@ STR_ORDER_INDEX                                                 :{COMMA}:{NBSP}
 
 
 # Conditional order variables, must follow order of OrderConditionVariable enum
-###length 9
+###length 8
 ###next-name-looks-similar
 
 

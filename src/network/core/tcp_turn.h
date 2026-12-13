@@ -5,7 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file tcp_turn.h Basic functions to receive and send TCP packets to/from the TURN server. */
+/**
+ * @file tcp_turn.h Basic functions to receive and send TCP packets to/from the TURN server.
+ */
 
 #ifndef NETWORK_CORE_TCP_TURN_H
 #define NETWORK_CORE_TCP_TURN_H
@@ -13,19 +15,14 @@
 #include "os_abstraction.h"
 #include "tcp.h"
 #include "packet.h"
+#include "network_game_info.h"
 
-/**
- * Enum with all types of TCP TURN packets.
- * @important The order MUST not be changed.
- */
-enum class PacketTurnType : uint8_t {
-	ServerError, ///< TURN server is unable to relay.
-	ClientConnect, ///< Client (or OpenTTD server) is connecting to the TURN server.
-	ServerConnected, ///< TURN server indicates the socket is now being relayed.
-};
-/** Mark PacketTurnType as PacketType. */
-template <> struct IsEnumPacketType<PacketTurnType> {
-	static constexpr bool value = true; ///< This is an enumeration of a PacketType.
+/** Enum with all types of TCP TURN packets. The order MUST not be changed. **/
+enum PacketTurnType : uint8_t {
+	PACKET_TURN_TURN_ERROR,     ///< TURN server is unable to relay.
+	PACKET_TURN_SERCLI_CONNECT, ///< Client or server is connecting to the TURN server.
+	PACKET_TURN_TURN_CONNECTED, ///< TURN server indicates the socket is now being relayed.
+	PACKET_TURN_END,            ///< Must ALWAYS be on the end of this list!! (period)
 };
 
 /** Base socket handler for all TURN TCP sockets. */
@@ -41,10 +38,10 @@ protected:
 	 * @param p The packet that was just received.
 	 * @return True upon success, otherwise false.
 	 */
-	virtual bool ReceiveServerError(Packet &p);
+	virtual bool Receive_TURN_ERROR(Packet &p);
 
 	/**
-	 * Client (or OpenTTD server) wants to connect to the TURN server (on request by
+	 * Client or servers wants to connect to the TURN server (on request by
 	 * the Game Coordinator).
 	 *
 	 *  uint8_t   Game Coordinator protocol version.
@@ -53,10 +50,10 @@ protected:
 	 * @param p The packet that was just received.
 	 * @return True upon success, otherwise false.
 	 */
-	virtual bool ReceiveClientConnect(Packet &p);
+	virtual bool Receive_SERCLI_CONNECT(Packet &p);
 
 	/**
-	 * TURN server has connected client and OpenTTD server together and will now relay
+	 * TURN server has connected client and server together and will now relay
 	 * all packets to each other. No further TURN packets should be send over
 	 * this socket, and the socket should be handed over to the game protocol.
 	 *
@@ -65,13 +62,14 @@ protected:
 	 * @param p The packet that was just received.
 	 * @return True upon success, otherwise false.
 	 */
-	virtual bool ReceiveServerConnected(Packet &p);
+	virtual bool Receive_TURN_CONNECTED(Packet &p);
 
 	bool HandlePacket(Packet &p);
 public:
 	/**
 	 * Create a new cs socket handler for a given cs.
-	 * @param s The socket we are connected with.
+	 * @param s  the socket we are connected with.
+	 * @param address IP etc. of the client.
 	 */
 	NetworkTurnSocketHandler(SOCKET s = INVALID_SOCKET) : NetworkTCPSocketHandler(s) {}
 

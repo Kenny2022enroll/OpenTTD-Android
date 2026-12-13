@@ -69,7 +69,7 @@ private:
 	std::vector<CursorSprite> cursor_sprites{}; ///< Sprites comprising cursor
 
 	OpenGLBackend();
-	~OpenGLBackend() override;
+	~OpenGLBackend();
 
 	std::optional<std::string_view> Init(const Dimension &screen_res);
 	bool InitShaders();
@@ -79,15 +79,11 @@ private:
 	void RenderOglSprite(const OpenGLSprite *gl_sprite, PaletteID pal, int x, int y, ZoomLevel zoom);
 
 public:
-	/**
-	 * Get singleton instance of this class.
-	 * @return Our instance.
-	 */
+	/** Get singleton instance of this class. */
 	static inline OpenGLBackend *Get()
 	{
 		return OpenGLBackend::instance;
 	}
-
 	static std::optional<std::string_view> Create(GetOGLProcAddressProc get_proc, const Dimension &screen_res);
 	static void Destroy();
 
@@ -120,18 +116,18 @@ public:
 class OpenGLSprite {
 private:
 	/** Enum of all used OpenGL texture objects. */
-	enum class Texture : uint8_t {
-		RGBA, ///< RGBA texture part.
-		Remap, ///< Remap texture part.
-		End, ///< End marker.
+	enum Texture : uint8_t {
+		TEX_RGBA,    ///< RGBA texture part.
+		TEX_REMAP,   ///< Remap texture part.
+		NUM_TEX
 	};
 
 	Dimension dim{};
-	EnumIndexArray<GLuint, Texture, Texture::End> tex{}; ///< The texture objects.
+	std::array<GLuint, NUM_TEX> tex{}; ///< The texture objects.
 	int16_t x_offs = 0;  ///< Number of pixels to shift the sprite to the right.
 	int16_t y_offs = 0;  ///< Number of pixels to shift the sprite downwards.
 
-	static EnumIndexArray<GLuint, Texture, Texture::End> dummy_tex; ///< 1x1 dummy textures to substitute for unused sprite components.
+	static std::array<GLuint, NUM_TEX> dummy_tex; ///< 1x1 dummy textures to substitute for unused sprite components.
 
 	static GLuint pal_identity; ///< Identity texture mapping.
 	static GLuint pal_tex;      ///< Texture for palette remap.

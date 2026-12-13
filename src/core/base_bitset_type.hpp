@@ -5,7 +5,10 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file base_bitset_type.hpp Base for bitset types that accept strong types, ones that need some casting like StrongType and enum class. */
+/**
+ * @file base_bitset_type.hpp Base for bitset types that accept strong types,
+ * i.e. types that need some casting like StrongType and enum class.
+ */
 
 #ifndef BASE_BITSET_TYPE_HPP
 #define BASE_BITSET_TYPE_HPP
@@ -25,13 +28,7 @@ public:
 	using BaseType = Tstorage; ///< Storage type of this BaseBitSet, be ConvertibleThroughBase
 	static constexpr Tstorage MASK = Tmask; ///< Mask of valid values.
 
-	/** Create an empty bitset. */
 	constexpr BaseBitSet() : data(0) {}
-
-	/**
-	 * Create a bitset with a given bits that are within the mask of valid values.
-	 * @param data The initial set bits.
-	 */
 	explicit constexpr BaseBitSet(Tstorage data) : data(data & Tmask) {}
 
 	constexpr auto operator <=>(const BaseBitSet &) const noexcept = default;
@@ -40,7 +37,7 @@ public:
 	 * Set all bits.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Set()
+	inline constexpr Timpl &Set()
 	{
 		this->data = Tmask;
 		return static_cast<Timpl&>(*this);
@@ -48,15 +45,13 @@ public:
 
 	/**
 	 * Set the value-th bit.
-	 * @tparam Treturn_type The returned type to which this bit set will be cast.
 	 * @param value Bit to set.
 	 * @returns The bit set
 	 */
-	template <typename Treturn_type = Timpl> requires std::is_base_of_v<BaseBitSet<Timpl, Tvalue_type, Tstorage, Tmask>, Treturn_type>
-	constexpr Treturn_type &Set(Tvalue_type value)
+	inline constexpr Timpl &Set(Tvalue_type value)
 	{
 		this->data |= (1ULL << Timpl::DecayValueType(value));
-		return static_cast<Treturn_type &>(*this);
+		return static_cast<Timpl&>(*this);
 	}
 
 	/**
@@ -64,7 +59,7 @@ public:
 	 * @param other Bitset of values to set.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Set(const Timpl &other)
+	inline constexpr Timpl &Set(const Timpl &other)
 	{
 		this->data |= other.data;
 		return static_cast<Timpl&>(*this);
@@ -76,7 +71,7 @@ public:
 	 * @param set true if the bit should be set, false if the bit should be reset.
 	 * @returns The EnumBitset
 	 */
-	constexpr Timpl &Set(Tvalue_type value, bool set)
+	inline constexpr Timpl &Set(Tvalue_type value, bool set)
 	{
 		return set ? this->Set(value) : this->Reset(value);
 	}
@@ -85,7 +80,7 @@ public:
 	 * Reset all bits.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Reset()
+	inline constexpr Timpl &Reset()
 	{
 		this->data = 0;
 		return static_cast<Timpl &>(*this);
@@ -96,7 +91,7 @@ public:
 	 * @param value Bit to reset.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Reset(Tvalue_type value)
+	inline constexpr Timpl &Reset(Tvalue_type value)
 	{
 		this->data &= ~(1ULL << Timpl::DecayValueType(value));
 		return static_cast<Timpl&>(*this);
@@ -107,20 +102,10 @@ public:
 	 * @param other Bitset of values to reset.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Reset(const Timpl &other)
+	inline constexpr Timpl &Reset(const Timpl &other)
 	{
 		this->data &= ~other.data;
 		return static_cast<Timpl&>(*this);
-	}
-
-	/**
-	 * Flip all bits.
-	 * @returns The bit set
-	 */
-	constexpr Timpl &Flip()
-	{
-		this->data ^= Tmask;
-		return static_cast<Timpl &>(*this);
 	}
 
 	/**
@@ -128,7 +113,7 @@ public:
 	 * @param value Bit to flip.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Flip(Tvalue_type value)
+	inline constexpr Timpl &Flip(Tvalue_type value)
 	{
 		if (this->Test(value)) {
 			return this->Reset(value);
@@ -142,7 +127,7 @@ public:
 	 * @param other Bitset of values to flip.
 	 * @returns The bit set
 	 */
-	constexpr Timpl &Flip(const Timpl &other)
+	inline constexpr Timpl &Flip(const Timpl &other)
 	{
 		this->data ^= other.data;
 		return static_cast<Timpl&>(*this);
@@ -153,7 +138,7 @@ public:
 	 * @param value Bit to check.
 	 * @returns true iff the requested bit is set.
 	 */
-	constexpr bool Test(Tvalue_type value) const
+	inline constexpr bool Test(Tvalue_type value) const
 	{
 		return (this->data & (1ULL << Timpl::DecayValueType(value))) != 0;
 	}
@@ -163,7 +148,7 @@ public:
 	 * @param other BitSet of values to test.
 	 * @returns true iff all of the values are set.
 	 */
-	constexpr bool All(const Timpl &other) const
+	inline constexpr bool All(const Timpl &other) const
 	{
 		return (this->data & other.data) == other.data;
 	}
@@ -172,7 +157,7 @@ public:
 	 * Test if all of the values are set.
 	 * @returns true iff all of the values are set.
 	 */
-	constexpr bool All() const
+	inline constexpr bool All() const
 	{
 		return this->data == Tmask;
 	}
@@ -182,7 +167,7 @@ public:
 	 * @param other BitSet of values to test.
 	 * @returns true iff any of the given values are set.
 	 */
-	constexpr bool Any(const Timpl &other) const
+	inline constexpr bool Any(const Timpl &other) const
 	{
 		return (this->data & other.data) != 0;
 	}
@@ -191,7 +176,7 @@ public:
 	 * Test if any of the values are set.
 	 * @returns true iff any of the values are set.
 	 */
-	constexpr bool Any() const
+	inline constexpr bool Any() const
 	{
 		return this->data != 0;
 	}
@@ -200,29 +185,29 @@ public:
 	 * Test if none of the values are set.
 	 * @returns true iff none of the values are set.
 	 */
-	constexpr bool None() const
+	inline constexpr bool None() const
 	{
 		return this->data == 0;
 	}
 
-	constexpr Timpl &operator|=(const Timpl &other)
+	inline constexpr Timpl &operator|=(const Timpl &other)
 	{
 		this->data |= other.data;
 		return static_cast<Timpl &>(*this);
 	}
 
-	constexpr Timpl operator|(const Timpl &other) const
+	inline constexpr Timpl operator|(const Timpl &other) const
 	{
 		return Timpl{static_cast<Tstorage>(this->data | other.data)};
 	}
 
-	constexpr Timpl &operator&=(const Timpl &other)
+	inline constexpr Timpl &operator&=(const Timpl &other)
 	{
 		this->data &= other.data;
 		return static_cast<Timpl &>(*this);
 	}
 
-	constexpr Timpl operator&(const Timpl &other) const
+	inline constexpr Timpl operator&(const Timpl &other) const
 	{
 		return Timpl{static_cast<Tstorage>(this->data & other.data)};
 	}
@@ -231,7 +216,7 @@ public:
 	 * Retrieve the raw value behind this bit set.
 	 * @returns the raw value.
 	 */
-	constexpr Tstorage base() const noexcept
+	inline constexpr Tstorage base() const noexcept
 	{
 		return this->data;
 	}
@@ -240,7 +225,7 @@ public:
 	 * Test that the raw value of this bit set is valid.
 	 * @returns true iff the no bits outside the masked value are set.
 	 */
-	constexpr bool IsValid() const
+	inline constexpr bool IsValid() const
 	{
 		return (this->base() & Tmask) == this->base();
 	}
@@ -269,16 +254,7 @@ public:
 		return std::nullopt;
 	}
 
-	/**
-	 * Returns an iterator to begin of the set bits.
-	 * @return The iterator.
-	 */
 	auto begin() const { return SetBitIterator<Tvalue_type, Tstorage>(this->data).begin(); }
-
-	/**
-	 * Returns an iterator to the end of the set bits.
-	 * @return The iterator past the last set bit.
-	 */
 	auto end() const { return SetBitIterator<Tvalue_type, Tstorage>(this->data).end(); }
 
 private:

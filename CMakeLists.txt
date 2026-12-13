@@ -5,7 +5,7 @@ if(NOT BINARY_NAME)
 endif()
 
 project(${BINARY_NAME}
-    VERSION 17.0
+    VERSION 15.3
     LANGUAGES CXX
 )
 
@@ -24,6 +24,7 @@ endif()
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake")
 set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15)
+set(OPENTTD_REVISION_OVERRIDE "" CACHE STRING "Report this exact official revision for network compatibility")
 
 # Use GNUInstallDirs to allow customisation
 # but set our own default data and bin dir
@@ -74,11 +75,8 @@ add_custom_target(find_version
                 -DCPACK_BINARY_DIR=${CMAKE_BINARY_DIR}
                 -DREV_MAJOR=${PROJECT_VERSION_MAJOR}
                 -DREV_MINOR=${PROJECT_VERSION_MINOR}
+                -DREV_VERSION_OVERRIDE=${OPENTTD_REVISION_OVERRIDE}
                 -DWINDOWS=${WIN32}
-                -DDOXYGEN_WARN_FORMAT_LINE=${DOXYGEN_WARN_FORMAT_LINE}
-                -DDOXYGEN_WARN_FILE=${DOXYGEN_WARN_FILE}
-                -DDOXYGEN_GS_WARN_FILE=${DOXYGEN_GS_WARN_FILE}
-                -DDOXYGEN_AI_WARN_FILE=${DOXYGEN_AI_WARN_FILE}
                 -P "${CMAKE_SOURCE_DIR}/cmake/scripts/FindVersion.cmake"
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         BYPRODUCTS ${GENERATED_SOURCE_FILES}
@@ -142,7 +140,6 @@ endif()
 if(NOT OPTION_DEDICATED)
     if(WIN32)
         find_package(Xaudio2)
-        find_package(D3D11)
     else()
         find_package(Allegro)
         if(NOT APPLE)
@@ -161,33 +158,34 @@ if(NOT OPTION_DEDICATED)
                     set(FREETYPE_FOUND TRUE)
                 endif()
 
-                set(ANDROID_SDL_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android/SDL" CACHE PATH "Path to the SDL3 source tree for Android")
-                if(NOT TARGET SDL3::SDL3)
-                    if(NOT EXISTS "${ANDROID_SDL_SOURCE_DIR}/CMakeLists.txt")
-                        message(FATAL_ERROR "ANDROID_SDL_SOURCE_DIR must point to an SDL3 source tree")
+                set(ANDROID_SDL2_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android/SDL2" CACHE PATH "Path to the SDL2 source tree for Android")
+                if(NOT TARGET SDL2::SDL2)
+                    if(NOT EXISTS "${ANDROID_SDL2_SOURCE_DIR}/CMakeLists.txt")
+                        message(FATAL_ERROR "ANDROID_SDL2_SOURCE_DIR must point to an SDL2 source tree")
                     endif()
-                    set(SDL_SHARED ON CACHE BOOL "Build SDL3 shared library" FORCE)
-                    set(SDL_STATIC OFF CACHE BOOL "Build SDL3 static library" FORCE)
-                    set(SDL_TEST_LIBRARY OFF CACHE BOOL "Do not build SDL3 test library" FORCE)
-                    set(SDL_TESTS OFF CACHE BOOL "Do not build SDL3 tests" FORCE)
-                    set(SDL_EXAMPLES OFF CACHE BOOL "Do not build SDL3 examples" FORCE)
-                    set(SDL_INSTALL OFF CACHE BOOL "Do not install SDL3" FORCE)
-                    add_subdirectory("${ANDROID_SDL_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/sdl3")
+                    set(SDL_SHARED ON CACHE BOOL "Build SDL2 shared library" FORCE)
+                    set(SDL_STATIC OFF CACHE BOOL "Build SDL2 static library" FORCE)
+                    set(SDL_TEST OFF CACHE BOOL "Do not build SDL2 test library" FORCE)
+                    set(SDL_TESTS OFF CACHE BOOL "Do not build SDL2 tests" FORCE)
+                    add_subdirectory("${ANDROID_SDL2_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/sdl2")
                 endif()
-                set(SDL3_FOUND TRUE)
+                set(SDL2_FOUND TRUE)
             else()
-                find_package(SDL3)
+                find_package(SDL2)
             endif()
             find_package(Fluidsynth)
             if(Freetype_FOUND)
                 find_package(Fontconfig)
             endif()
             find_package(Harfbuzz)
-            find_package(ICU OPTIONAL_COMPONENTS i18n uc)
+            if(NOT ANDROID)
+                # The bundled FindICU uses host pkg-config results; Android
+                # uses FreeType's fallback path and has no ICU libraries.
+                find_package(ICU OPTIONAL_COMPONENTS i18n uc)
+            endif()
         endif()
     endif()
     find_package(OpusFile)
-    find_package(Soxr)
 endif()
 if(APPLE)
     enable_language(OBJCXX)
@@ -218,10 +216,10 @@ check_ipo_supported(RESULT IPO_FOUND)
 show_options()
 
 if(UNIX AND NOT APPLE AND NOT OPTION_DEDICATED)
-    if(NOT SDL3_FOUND AND NOT ALLEGRO_FOUND)
-        message(FATAL_ERROR "SDL3 or Allegro is required for this platform")
+    if(NOT SDL2_FOUND AND NOT ALLEGRO_FOUND)
+        message(FATAL_ERROR "SDL2 or Allegro is required for this platform")
     endif()
-    if(HARFBUZZ_FOUND AND NOT ICU_I18N_FOUND)
+    if(HARFBUZZ_FOUND AND NOT ICU_i18n_FOUND)
         message(WARNING "HarfBuzz depends on ICU i18n to function; HarfBuzz will be disabled")
     endif()
     if(NOT HARFBUZZ_FOUND)
@@ -329,7 +327,7 @@ target_link_libraries(openttd
 
 target_link_libraries(openttd_test PRIVATE openttd_lib)
 if(ANDROID)
-    target_link_libraries(openttd_lib log)
+    target_link_libraries(openttd_lib log android)
     target_link_libraries(openttd_test PRIVATE log)
 endif()
 
@@ -366,22 +364,21 @@ endif()
 
 if(NOT OPTION_DEDICATED)
     link_package(Fluidsynth)
-    link_package(SDL3 TARGET SDL3::SDL3)
+    link_package(SDL2 TARGET SDL2::SDL2)
     link_package(Allegro)
     link_package(FREETYPE TARGET Freetype::Freetype)
     link_package(Fontconfig TARGET Fontconfig::Fontconfig)
     link_package(Harfbuzz TARGET harfbuzz::harfbuzz)
-    link_package(ICU_I18N TARGET ICU::i18n)
-    link_package(ICU_UC TARGET ICU::uc)
+    link_package(ICU_i18n)
+    link_package(ICU_uc)
     link_package(OpusFile TARGET OpusFile::opusfile)
-    link_package(Soxr TARGET Soxr::soxr)
 
-    if(SDL3_FOUND AND OPENGL_FOUND AND UNIX)
-        # SDL3 dynamically loads OpenGL if needed, so do not link to OpenGL when
+    if(SDL2_FOUND AND OPENGL_FOUND AND UNIX)
+        # SDL2 dynamically loads OpenGL if needed, so do not link to OpenGL when
         # on Linux. For Windows, we need to link to OpenGL as we also have a win32
         # driver using it.
         add_definitions(-DWITH_OPENGL)
-        message(STATUS "OpenGL found -- -DWITH_OPENGL -- (via SDL3)")
+        message(STATUS "OpenGL found -- -DWITH_OPENGL -- (via SDL2)")
     else()
         link_package(OpenGL TARGET OpenGL::GL)
     endif()
@@ -415,7 +412,7 @@ if(EMSCRIPTEN)
     add_definitions(-s DISABLE_EXCEPTION_CATCHING=0)
 
     # Export functions to Javascript.
-    target_link_libraries(WASM::WASM INTERFACE "-s EXPORTED_FUNCTIONS='[\"_main\", \"_em_openttd_add_server\"]' -s EXPORTED_RUNTIME_METHODS='[\"cwrap\", \"HEAPU8\"]'")
+    target_link_libraries(WASM::WASM INTERFACE "-s EXPORTED_FUNCTIONS='[\"_main\", \"_em_openttd_add_server\"]' -s EXPORTED_RUNTIME_METHODS='[\"cwrap\"]'")
 
     # Preload all the files we generate during build.
     # As we do not compile with FreeType / FontConfig, we also have no way to

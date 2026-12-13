@@ -11,6 +11,7 @@
 #include "script_vehiclelist.hpp"
 #include "script_group.hpp"
 #include "script_map.hpp"
+#include "script_station.hpp"
 #include "script_waypoint.hpp"
 #include "../../depot_map.h"
 #include "../../vehicle_base.h"
@@ -28,7 +29,7 @@ ScriptVehicleList::ScriptVehicleList(HSQUIRRELVM vm)
 
 	ScriptList::FillList<Vehicle>(vm, this,
 		[is_deity, owner](const Vehicle *v) {
-			return (is_deity || v->owner == owner) && (v->IsPrimaryVehicle() || (v->type == VehicleType::Train && ::Train::From(v)->IsFreeWagon()));
+			return (is_deity || v->owner == owner) && (v->IsPrimaryVehicle() || (v->type == VEH_TRAIN && ::Train::From(v)->IsFreeWagon()));
 		}
 	);
 }
@@ -50,7 +51,7 @@ ScriptVehicleList_Station::ScriptVehicleList_Station(HSQUIRRELVM vm)
 
 	bool is_deity = ScriptCompanyMode::IsDeity();
 	::CompanyID owner = ScriptObject::GetCompany();
-	::VehicleType type = VehicleType::Invalid;
+	::VehicleType type = VEH_INVALID;
 
 	if (nparam == 2) {
 		SQInteger sqtype;
@@ -62,7 +63,7 @@ ScriptVehicleList_Station::ScriptVehicleList_Station(HSQUIRRELVM vm)
 	}
 
 	FindVehiclesWithOrder(
-		[is_deity, owner, type](const Vehicle *v) { return (is_deity || v->owner == owner) && (type == VehicleType::Invalid || v->type == type); },
+		[is_deity, owner, type](const Vehicle *v) { return (is_deity || v->owner == owner) && (type == VEH_INVALID || v->type == type); },
 		[station_id](const Order *order) { return (order->IsType(OT_GOTO_STATION) || order->IsType(OT_GOTO_WAYPOINT)) && order->GetDestination() == station_id; },
 		[this](const Vehicle *v) { this->AddItem(v->index.base()); }
 	);
@@ -92,27 +93,27 @@ ScriptVehicleList_Depot::ScriptVehicleList_Depot(TileIndex tile)
 	VehicleType type;
 
 	switch (GetTileType(tile)) {
-		case TileType::Station: // Aircraft
+		case MP_STATION: // Aircraft
 			if (!IsAirport(tile)) return;
-			type = VehicleType::Aircraft;
+			type = VEH_AIRCRAFT;
 			dest = GetStationIndex(tile);
 			break;
 
-		case TileType::Railway:
+		case MP_RAILWAY:
 			if (!IsRailDepot(tile)) return;
-			type = VehicleType::Train;
+			type = VEH_TRAIN;
 			dest = GetDepotIndex(tile);
 			break;
 
-		case TileType::Road:
+		case MP_ROAD:
 			if (!IsRoadDepot(tile)) return;
-			type = VehicleType::Road;
+			type = VEH_ROAD;
 			dest = GetDepotIndex(tile);
 			break;
 
-		case TileType::Water:
+		case MP_WATER:
 			if (!IsShipDepot(tile)) return;
-			type = VehicleType::Ship;
+			type = VEH_SHIP;
 			dest = GetDepotIndex(tile);
 			break;
 

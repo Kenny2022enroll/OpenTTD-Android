@@ -23,6 +23,15 @@ struct DrawIndustryAnimationStruct {
 };
 
 /**
+ * Simple structure gathering x,y coordinates for
+ * industries animations
+ */
+struct DrawIndustryCoordinates {
+	uint8_t x;  ///< coordinate x of the pair
+	uint8_t y;  ///< coordinate y of the pair
+};
+
+/**
  * Macro to ease the declaration of the array
  * @param s1 sprite ID of ground sprite
  * @param p1 palette ID of ground sprite
@@ -743,7 +752,7 @@ static const DrawBuildingsTileStruct _industry_draw_tile_data[NEW_INDUSTRYTILEOF
 };
 #undef M
 
-/** This is ONLY used for Sugar Mine.*/
+/* this is ONLY used for Sugar Mine*/
 static const DrawIndustryAnimationStruct _draw_industry_spec1[96] = {
 	{  8,   4,   0,   0},
 	{  6,   0,   1,   0},
@@ -843,8 +852,8 @@ static const DrawIndustryAnimationStruct _draw_industry_spec1[96] = {
 	{ 10,   4,   0,   4},
 };
 
-/** This is ONLY used for Sugar Mine.*/
-static const Coord2D<uint8_t> _drawtile_proc1[5] = {
+/* this is ONLY used for Sugar Mine*/
+static const DrawIndustryCoordinates _drawtile_proc1[5] = {
 	{22, 73},
 	{17, 70},
 	{14, 69},
@@ -914,7 +923,7 @@ static const DrawIndustryAnimationStruct _industry_anim_offs_toys[] = {
 };
 #undef MD
 
-/** This is ONLY used for Toffee Quarry.*/
+/* this is ONLY used for Toffee Quarry*/
 static const uint8_t _industry_anim_offs_toffee[] = {
 	255,   0,   0,   0,   2,   4,   6,   8,  10,   9,
 	  7,   5,   3,   1, 255,   0,   0,   0,   2,   4,
@@ -925,7 +934,7 @@ static const uint8_t _industry_anim_offs_toffee[] = {
 	  2,   4,   6,   8,  10,   9,   7,   5,   3,   1
 };
 
-/** This is ONLY used for the Bubble Generator.*/
+/* this is ONLY used for the Bubble Generator*/
 static const uint8_t _industry_anim_offs_bubbles[] = {
 	68, 69, 71, 74, 77, 80, 83, 85, 86, 86,
 	86, 86, 86, 86, 86, 86, 86, 86, 86, 86,
@@ -936,7 +945,7 @@ static const uint8_t _industry_anim_offs_bubbles[] = {
 /**
  * Movement of the sparks , only used for Power Station
  */
-static const Coord2D<uint8_t> _coal_plant_sparks[] = {
+static const DrawIndustryCoordinates _coal_plant_sparks[] = {
 	{11, 23},
 	{11, 11},
 	{14,  6},

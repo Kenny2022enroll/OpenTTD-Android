@@ -11,8 +11,6 @@
 #include "../debug.h"
 #include "newgrf_bytereader.h"
 #include "newgrf_internal.h"
-#include "../newgrf_text.h"
-#include "../language.h"
 
 #include "table/strings.h"
 
@@ -62,14 +60,14 @@ static void GRFLoadError(ByteReader &buf)
 
 	/* Skip the error until the activation stage unless bit 7 of the severity
 	 * is set. */
-	if (!HasBit(severity, 7) && _cur_gps.stage == GrfLoadingStage::Init) {
-		GrfMsg(Severity::Trace1, "GRFLoadError: Skipping non-fatal GRFLoadError in stage {}", _cur_gps.stage);
+	if (!HasBit(severity, 7) && _cur_gps.stage == GLS_INIT) {
+		GrfMsg(7, "GRFLoadError: Skipping non-fatal GRFLoadError in stage {}", _cur_gps.stage);
 		return;
 	}
 	ClrBit(severity, 7);
 
 	if (severity >= lengthof(sevstr)) {
-		GrfMsg(Severity::Trace1, "GRFLoadError: Invalid severity id {}. Setting to 2 (non-fatal error).", severity);
+		GrfMsg(7, "GRFLoadError: Invalid severity id {}. Setting to 2 (non-fatal error).", severity);
 		severity = 2;
 	} else if (severity == 3) {
 		/* This is a fatal error, so make sure the GRF is deactivated and no
@@ -78,12 +76,12 @@ static void GRFLoadError(ByteReader &buf)
 	}
 
 	if (message_id >= lengthof(msgstr) && message_id != 0xFF) {
-		GrfMsg(Severity::Trace1, "GRFLoadError: Invalid message id.");
+		GrfMsg(7, "GRFLoadError: Invalid message id.");
 		return;
 	}
 
 	if (buf.Remaining() <= 1) {
-		GrfMsg(Severity::Trace1, "GRFLoadError: No message data supplied.");
+		GrfMsg(7, "GRFLoadError: No message data supplied.");
 		return;
 	}
 
@@ -100,9 +98,9 @@ static void GRFLoadError(ByteReader &buf)
 		if (buf.HasData()) {
 			std::string_view message = buf.ReadString();
 
-			error.custom_message = TranslateTTDPatchCodes(_cur_gps.grffile->grfid, _current_language->newgrflangid, true, message, SCC_RAW_STRING_POINTER);
+			error.custom_message = TranslateTTDPatchCodes(_cur_gps.grffile->grfid, lang, true, message, SCC_RAW_STRING_POINTER);
 		} else {
-			GrfMsg(Severity::Trace1, "GRFLoadError: No custom message supplied.");
+			GrfMsg(7, "GRFLoadError: No custom message supplied.");
 			error.custom_message.clear();
 		}
 	} else {
@@ -112,9 +110,9 @@ static void GRFLoadError(ByteReader &buf)
 	if (buf.HasData()) {
 		std::string_view data = buf.ReadString();
 
-		error.data = TranslateTTDPatchCodes(_cur_gps.grffile->grfid, _current_language->newgrflangid, true, data);
+		error.data = TranslateTTDPatchCodes(_cur_gps.grffile->grfid, lang, true, data);
 	} else {
-		GrfMsg(Severity::Trace1, "GRFLoadError: No message data supplied.");
+		GrfMsg(7, "GRFLoadError: No message data supplied.");
 		error.data.clear();
 	}
 
@@ -125,15 +123,9 @@ static void GRFLoadError(ByteReader &buf)
 	}
 }
 
-/** @copybrief GrfActionHandler::FileScan */
 template <> void GrfActionHandler<0x0B>::FileScan(ByteReader &) { }
-/** @copybrief GrfActionHandler::SafetyScan */
 template <> void GrfActionHandler<0x0B>::SafetyScan(ByteReader &) { }
-/** @copybrief GrfActionHandler::LabelScan */
 template <> void GrfActionHandler<0x0B>::LabelScan(ByteReader &) { }
-/** @copydoc GrfActionHandler::Init */
 template <> void GrfActionHandler<0x0B>::Init(ByteReader &buf) { GRFLoadError(buf); }
-/** @copydoc GrfActionHandler::Reserve */
 template <> void GrfActionHandler<0x0B>::Reserve(ByteReader &buf) { GRFLoadError(buf); }
-/** @copydoc GrfActionHandler::Activation */
 template <> void GrfActionHandler<0x0B>::Activation(ByteReader &buf) { GRFLoadError(buf); }

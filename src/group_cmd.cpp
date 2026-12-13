@@ -5,16 +5,15 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file group_cmd.cpp Handling of the engine groups. */
+/** @file group_cmd.cpp Handling of the engine groups */
 
 #include "stdafx.h"
 #include "command_func.h"
-#include "company_base.h"
-#include "group.h"
 #include "train.h"
 #include "vehiclelist.h"
 #include "vehicle_func.h"
-#include "vehicle_gui.h"
+#include "autoreplace_base.h"
+#include "autoreplace_func.h"
 #include "string_func.h"
 #include "company_func.h"
 #include "core/pool_func.hpp"
@@ -53,7 +52,7 @@ void UpdateGroupChildren()
 		if (pg == nullptr || pg->owner != g->owner || pg->vehicle_type != g->vehicle_type) {
 			/* Due to a bug, groups which should have been deleted could be left with an invalid parent.
 			 * Keep the group but clear the invalid parent so that the game is recoverable. */
-			Debug(Facility::Misc, Severity::Warning, "Group {} has invalid parent {}", g->index, g->parent);
+			Debug(misc, 2, "Group {} has invalid parent {}", g->index, g->parent);
 			g->parent = GroupID::Invalid();
 		} else {
 			pg->children.insert(g->index);
@@ -122,7 +121,7 @@ uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
 {
 	/* Set up the engine count for all companies */
 	for (Company *c : Company::Iterate()) {
-		for (VehicleType type : EnumRange(VehicleType::CompanyEnd)) {
+		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
 			c->group_all[type].Clear();
 			c->group_default[type].Clear();
 		}
@@ -184,7 +183,6 @@ uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
 
 /**
  * Add a vehicle's last year profit to the profit sum of its group.
- * @param v The vehicle to update the statistics for.
  */
 /* static */ void GroupStatistics::AddProfitLastYear(const Vehicle *v)
 {
@@ -197,7 +195,6 @@ uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
 
 /**
  * Add a vehicle to the profit sum of its group.
- * @param v The vehicle to update the statistics for.
  */
 /* static */ void GroupStatistics::VehicleReachedMinAge(const Vehicle *v)
 {
@@ -217,7 +214,7 @@ uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
 {
 	/* Set up the engine count for all companies */
 	for (Company *c : Company::Iterate()) {
-		for (VehicleType type : EnumRange(VehicleType::CompanyEnd)) {
+		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
 			c->group_all[type].ClearProfits();
 			c->group_default[type].ClearProfits();
 		}
@@ -237,29 +234,6 @@ uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
 }
 
 /**
- * Update group autoreplace status flags for a group.
- * @param erl The engine renew list for the group.
- * @param company The company index.
- * @param group The group index.
- */
-static void UpdateAutoreplaceStatus(const EngineRenewList &erl, CompanyID company, GroupID group)
-{
-	for (const EngineRenew &er : erl) {
-		if (er.from == er.to) continue;
-
-		const Engine *e = Engine::Get(er.from);
-		GroupStatistics &stats = GroupStatistics::Get(company, group, e->type);
-
-		if (!stats.autoreplace_defined) {
-			stats.autoreplace_defined = true;
-			stats.autoreplace_finished = true;
-		}
-
-		if (GetGroupNumEngines(company, group, er.from) > 0) stats.autoreplace_finished = false;
-	}
-}
-
-/**
  * Update autoreplace_defined and autoreplace_finished of all statistics of a company.
  * @param company Company to update statistics for.
  */
@@ -267,7 +241,7 @@ static void UpdateAutoreplaceStatus(const EngineRenewList &erl, CompanyID compan
 {
 	/* Set up the engine count for all companies */
 	Company *c = Company::Get(company);
-	for (VehicleType type : EnumRange(VehicleType::CompanyEnd)) {
+	for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
 		c->group_all[type].ClearAutoreplace();
 		c->group_default[type].ClearAutoreplace();
 	}
@@ -276,11 +250,17 @@ static void UpdateAutoreplaceStatus(const EngineRenewList &erl, CompanyID compan
 	for (Group *g : Group::Iterate()) {
 		if (g->owner != company) continue;
 		g->statistics.ClearAutoreplace();
-		UpdateAutoreplaceStatus(g->engine_renew_list, g->owner, g->index);
 	}
 
-	UpdateAutoreplaceStatus(c->all_engine_renew_list, company, ALL_GROUP);
-	UpdateAutoreplaceStatus(c->ungrouped_engine_renew_list, company, DEFAULT_GROUP);
+	for (EngineRenewList erl = c->engine_renew_list; erl != nullptr; erl = erl->next) {
+		const Engine *e = Engine::Get(erl->from);
+		GroupStatistics &stats = GroupStatistics::Get(company, erl->group_id, e->type);
+		if (!stats.autoreplace_defined) {
+			stats.autoreplace_defined = true;
+			stats.autoreplace_finished = true;
+		}
+		if (GetGroupNumEngines(company, erl->group_id, erl->from) > 0) stats.autoreplace_finished = false;
+	}
 }
 
 /**
@@ -306,7 +286,7 @@ const Livery *GetParentLivery(const Group *g)
 {
 	if (g->parent == GroupID::Invalid()) {
 		const Company *c = Company::Get(g->owner);
-		return &c->livery[LiveryScheme::Default];
+		return &c->livery[LS_DEFAULT];
 	}
 
 	const Group *pg = Group::Get(g->parent);
@@ -342,7 +322,7 @@ static void PropagateChildLivery(const Group *g, bool reset_cache)
 }
 
 /**
- * Update group liveries for a company. This is called when the LiveryScheme::Default scheme is changed, to update groups with
+ * Update group liveries for a company. This is called when the LS_DEFAULT scheme is changed, to update groups with
  * colours set to default.
  * @param c Company to update.
  */
@@ -350,8 +330,8 @@ void UpdateCompanyGroupLiveries(const Company *c)
 {
 	for (Group *g : Group::Iterate()) {
 		if (g->owner == c->index && g->parent == GroupID::Invalid()) {
-			if (!g->livery.in_use.Test(Livery::Flag::Primary)) g->livery.colour1 = c->livery[LiveryScheme::Default].colour1;
-			if (!g->livery.in_use.Test(Livery::Flag::Secondary)) g->livery.colour2 = c->livery[LiveryScheme::Default].colour2;
+			if (!g->livery.in_use.Test(Livery::Flag::Primary)) g->livery.colour1 = c->livery[LS_DEFAULT].colour1;
+			if (!g->livery.in_use.Test(Livery::Flag::Secondary)) g->livery.colour2 = c->livery[LS_DEFAULT].colour2;
 			PropagateChildLivery(g, false);
 		}
 	}
@@ -378,13 +358,13 @@ std::tuple<CommandCost, GroupID> CmdCreateGroup(DoCommandFlags flags, VehicleTyp
 	}
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		Group *g = Group::Create(_current_company, vt);
+		Group *g = new Group(_current_company, vt);
 
 		Company *c = Company::Get(g->owner);
 		g->number = c->freegroups.UseID(c->freegroups.NextID());
 		if (pg == nullptr) {
-			g->livery.colour1 = c->livery[LiveryScheme::Default].colour1;
-			g->livery.colour2 = c->livery[LiveryScheme::Default].colour2;
+			g->livery.colour1 = c->livery[LS_DEFAULT].colour1;
+			g->livery.colour2 = c->livery[LS_DEFAULT].colour2;
 			if (c->settings.renew_keep_length) g->flags.Set(GroupFlag::ReplaceWagonRemoval);
 		} else {
 			g->parent = pg->index;
@@ -394,8 +374,8 @@ std::tuple<CommandCost, GroupID> CmdCreateGroup(DoCommandFlags flags, VehicleTyp
 			pg->children.insert(g->index);
 		}
 
-		InvalidateWindowData(GetWindowClassForVehicleType(vt), VehicleListIdentifier(VehicleListType::Group, vt, _current_company).ToWindowNumber());
-		InvalidateWindowData(WindowClass::CompanyLivery, g->owner, g->vehicle_type);
+		InvalidateWindowData(GetWindowClassForVehicleType(vt), VehicleListIdentifier(VL_GROUP_LIST, vt, _current_company).ToWindowNumber());
+		InvalidateWindowData(WC_COMPANY_COLOUR, g->owner, g->vehicle_type);
 
 		return { CommandCost(), g->index };
 	}
@@ -416,12 +396,12 @@ CommandCost CmdDeleteGroup(DoCommandFlags flags, GroupID group_id)
 	if (g == nullptr || g->owner != _current_company) return CMD_ERROR;
 
 	/* Remove all vehicles from the group */
-	Command<Commands::RemoveAllVehiclesGroup>::Do(flags, group_id);
+	Command<CMD_REMOVE_ALL_VEHICLES_GROUP>::Do(flags, group_id);
 
 	/* Delete sub-groups, using a copy to avoid invalid iteration. */
 	FlatSet<GroupID> children = g->children;
 	for (const GroupID &childgroup : children) {
-		Command<Commands::DeleteGroup>::Do(flags, childgroup);
+		Command<CMD_DELETE_GROUP>::Do(flags, childgroup);
 	}
 
 	if (flags.Test(DoCommandFlag::Execute)) {
@@ -430,6 +410,12 @@ CommandCost CmdDeleteGroup(DoCommandFlags flags, GroupID group_id)
 
 		if (g->owner < MAX_COMPANIES) {
 			Company *c = Company::Get(g->owner);
+
+			/* If we set an autoreplace for the group we delete, remove it. */
+			for (const EngineRenew *er : EngineRenew::Iterate()) {
+				if (er->group_id == g->index) RemoveEngineReplacementForCompany(c, er->from, g->index, flags);
+			}
+
 			c->freegroups.ReleaseID(g->number);
 		}
 
@@ -441,11 +427,11 @@ CommandCost CmdDeleteGroup(DoCommandFlags flags, GroupID group_id)
 		VehicleType vt = g->vehicle_type;
 
 		/* Delete the Replace Vehicle Windows */
-		CloseWindowById(WindowClass::ReplaceVehicle, g->vehicle_type);
+		CloseWindowById(WC_REPLACE_VEHICLE, g->vehicle_type);
 		delete g;
 
-		InvalidateWindowData(GetWindowClassForVehicleType(vt), VehicleListIdentifier(VehicleListType::Group, vt, _current_company).ToWindowNumber());
-		InvalidateWindowData(WindowClass::CompanyLivery, _current_company, vt);
+		InvalidateWindowData(GetWindowClassForVehicleType(vt), VehicleListIdentifier(VL_GROUP_LIST, vt, _current_company).ToWindowNumber());
+		InvalidateWindowData(WC_COMPANY_COLOUR, _current_company, vt);
 	}
 
 	return CommandCost();
@@ -519,11 +505,11 @@ CommandCost CmdAlterGroup(DoCommandFlags flags, AlterGroupMode mode, GroupID gro
 	}
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		InvalidateWindowData(WindowClass::ReplaceVehicle, g->vehicle_type, 1);
-		InvalidateWindowData(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VehicleListType::Group, g->vehicle_type, _current_company).ToWindowNumber());
-		InvalidateWindowData(WindowClass::CompanyLivery, g->owner, g->vehicle_type);
-		InvalidateWindowClassesData(WindowClass::VehicleView);
-		InvalidateWindowClassesData(WindowClass::VehicleDetails);
+		InvalidateWindowData(WC_REPLACE_VEHICLE, g->vehicle_type, 1);
+		InvalidateWindowData(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VL_GROUP_LIST, g->vehicle_type, _current_company).ToWindowNumber());
+		InvalidateWindowData(WC_COMPANY_COLOUR, g->owner, g->vehicle_type);
+		InvalidateWindowClassesData(WC_VEHICLE_VIEW);
+		InvalidateWindowClassesData(WC_VEHICLE_DETAILS);
 	}
 
 	return CommandCost();
@@ -541,13 +527,13 @@ static void AddVehicleToGroup(Vehicle *v, GroupID new_g)
 
 	switch (v->type) {
 		default: NOT_REACHED();
-		case VehicleType::Train:
+		case VEH_TRAIN:
 			SetTrainGroupID(Train::From(v), new_g);
 			break;
 
-		case VehicleType::Road:
-		case VehicleType::Ship:
-		case VehicleType::Aircraft:
+		case VEH_ROAD:
+		case VEH_SHIP:
+		case VEH_AIRCRAFT:
 			if (v->IsEngineCountable()) UpdateNumEngineGroup(v, v->group_id, new_g);
 			v->group_id = new_g;
 			for (Vehicle *u = v; u != nullptr; u = u->Next()) {
@@ -558,8 +544,8 @@ static void AddVehicleToGroup(Vehicle *v, GroupID new_g)
 			break;
 	}
 
-	InvalidateWindowData(WindowClass::VehicleView, v->index);
-	InvalidateWindowData(WindowClass::VehicleDetails, v->index);
+	InvalidateWindowData(WC_VEHICLE_VIEW, v->index);
+	InvalidateWindowData(WC_VEHICLE_DETAILS, v->index);
 
 	GroupStatistics::CountVehicle(v, 1);
 }
@@ -570,7 +556,6 @@ static void AddVehicleToGroup(Vehicle *v, GroupID new_g)
  * @param group_id index of group
  * @param veh_id vehicle to add to a group
  * @param add_shared Add shared vehicles as well.
- * @param vli The list of vehicles that should be added to the group (can be empty).
  * @return the cost of this operation or an error
  */
 std::tuple<CommandCost, GroupID> CmdAddVehicleGroup(DoCommandFlags flags, GroupID group_id, VehicleID veh_id, bool add_shared, const VehicleListIdentifier &vli)
@@ -583,7 +568,7 @@ std::tuple<CommandCost, GroupID> CmdAddVehicleGroup(DoCommandFlags flags, GroupI
 		if (!GenerateVehicleSortList(&list, vli) || list.empty()) return { CMD_ERROR, GroupID::Invalid() };
 	} else {
 		const Vehicle *v = Vehicle::GetIfValid(veh_id);
-		if (v == nullptr || !IsCompanyBuildableVehicleType(v)) return { CMD_ERROR, GroupID::Invalid() };
+		if (v == nullptr) return { CMD_ERROR, GroupID::Invalid() };
 		list.push_back(v);
 	}
 
@@ -618,14 +603,14 @@ std::tuple<CommandCost, GroupID> CmdAddVehicleGroup(DoCommandFlags flags, GroupI
 				}
 			}
 
-			SetWindowDirty(WindowClass::VehicleDepot, v->tile);
+			SetWindowDirty(WC_VEHICLE_DEPOT, v->tile);
 		}
 
 		GroupStatistics::UpdateAutoreplace(_current_company);
 
 		/* Update the Replace Vehicle Windows */
-		SetWindowDirty(WindowClass::ReplaceVehicle, vtype);
-		InvalidateWindowData(GetWindowClassForVehicleType(vtype), VehicleListIdentifier(VehicleListType::Group, vtype, _current_company).ToWindowNumber());
+		SetWindowDirty(WC_REPLACE_VEHICLE, vtype);
+		InvalidateWindowData(GetWindowClassForVehicleType(vtype), VehicleListIdentifier(VL_GROUP_LIST, vtype, _current_company).ToWindowNumber());
 	}
 
 	return { CommandCost(), new_g };
@@ -651,12 +636,12 @@ CommandCost CmdAddSharedVehicleGroup(DoCommandFlags flags, GroupID id_g, Vehicle
 
 				/* For each shared vehicles add it to the group */
 				for (Vehicle *v2 = v->FirstShared(); v2 != nullptr; v2 = v2->NextShared()) {
-					if (v2->group_id != id_g) Command<Commands::AddVehicleToGroup>::Do(flags, id_g, v2->index, false, VehicleListIdentifier{});
+					if (v2->group_id != id_g) Command<CMD_ADD_VEHICLE_GROUP>::Do(flags, id_g, v2->index, false, VehicleListIdentifier{});
 				}
 			}
 		}
 
-		InvalidateWindowData(GetWindowClassForVehicleType(type), VehicleListIdentifier(VehicleListType::Group, type, _current_company).ToWindowNumber());
+		InvalidateWindowData(GetWindowClassForVehicleType(type), VehicleListIdentifier(VL_GROUP_LIST, type, _current_company).ToWindowNumber());
 	}
 
 	return CommandCost();
@@ -682,11 +667,11 @@ CommandCost CmdRemoveAllVehiclesGroup(DoCommandFlags flags, GroupID group_id)
 				if (v->group_id != group_id) continue;
 
 				/* Add The Vehicle to the default group */
-				Command<Commands::AddVehicleToGroup>::Do(flags, DEFAULT_GROUP, v->index, false, VehicleListIdentifier{});
+				Command<CMD_ADD_VEHICLE_GROUP>::Do(flags, DEFAULT_GROUP, v->index, false, VehicleListIdentifier{});
 			}
 		}
 
-		InvalidateWindowData(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VehicleListType::Group, g->vehicle_type, _current_company).ToWindowNumber());
+		InvalidateWindowData(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VL_GROUP_LIST, g->vehicle_type, _current_company).ToWindowNumber());
 	}
 
 	return CommandCost();
@@ -698,7 +683,6 @@ CommandCost CmdRemoveAllVehiclesGroup(DoCommandFlags flags, GroupID group_id)
  * @param group_id Group ID.
  * @param primary Set primary instead of secondary colour
  * @param colour Colour.
- * @return The (zero) cost or error.
  */
 CommandCost CmdSetGroupLivery(DoCommandFlags flags, GroupID group_id, bool primary, Colours colour)
 {
@@ -706,16 +690,16 @@ CommandCost CmdSetGroupLivery(DoCommandFlags flags, GroupID group_id, bool prima
 
 	if (g == nullptr || g->owner != _current_company) return CMD_ERROR;
 
-	if (colour >= Colours::End && colour != Colours::Invalid) return CMD_ERROR;
+	if (colour >= COLOUR_END && colour != INVALID_COLOUR) return CMD_ERROR;
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		if (primary) {
-			g->livery.in_use.Set(Livery::Flag::Primary, colour != Colours::Invalid);
-			if (colour == Colours::Invalid) colour = GetParentLivery(g)->colour1;
+			g->livery.in_use.Set(Livery::Flag::Primary, colour != INVALID_COLOUR);
+			if (colour == INVALID_COLOUR) colour = GetParentLivery(g)->colour1;
 			g->livery.colour1 = colour;
 		} else {
-			g->livery.in_use.Set(Livery::Flag::Secondary, colour != Colours::Invalid);
-			if (colour == Colours::Invalid) colour = GetParentLivery(g)->colour2;
+			g->livery.in_use.Set(Livery::Flag::Secondary, colour != INVALID_COLOUR);
+			if (colour == INVALID_COLOUR) colour = GetParentLivery(g)->colour2;
 			g->livery.colour2 = colour;
 		}
 
@@ -729,9 +713,7 @@ CommandCost CmdSetGroupLivery(DoCommandFlags flags, GroupID group_id, bool prima
 /**
  * Set group flag for a group and its sub-groups.
  * @param g initial group.
- * @param flag The flag to set.
- * @param set \c true to set or \c false to clear protection.
- * @param children Whether to propagate the change to the children.
+ * @param set 1 to set or 0 to clear protection.
  */
 static void SetGroupFlag(Group *g, GroupFlag flag, bool set, bool children)
 {
@@ -767,8 +749,8 @@ CommandCost CmdSetGroupFlag(DoCommandFlags flags, GroupID group_id, GroupFlag fl
 	if (flags.Test(DoCommandFlag::Execute)) {
 		SetGroupFlag(g, flag, value, recursive);
 
-		SetWindowDirty(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VehicleListType::Group, g->vehicle_type, _current_company).ToWindowNumber());
-		InvalidateWindowData(WindowClass::ReplaceVehicle, g->vehicle_type);
+		SetWindowDirty(GetWindowClassForVehicleType(g->vehicle_type), VehicleListIdentifier(VL_GROUP_LIST, g->vehicle_type, _current_company).ToWindowNumber());
+		InvalidateWindowData(WC_REPLACE_VEHICLE, g->vehicle_type);
 	}
 
 	return CommandCost();
@@ -797,7 +779,7 @@ void SetTrainGroupID(Train *v, GroupID new_g)
 
 	/* Update the Replace Vehicle Windows */
 	GroupStatistics::UpdateAutoreplace(v->owner);
-	SetWindowDirty(WindowClass::ReplaceVehicle, VehicleType::Train);
+	SetWindowDirty(WC_REPLACE_VEHICLE, VEH_TRAIN);
 }
 
 
@@ -823,7 +805,7 @@ void UpdateTrainGroupID(Train *v)
 
 	/* Update the Replace Vehicle Windows */
 	GroupStatistics::UpdateAutoreplace(v->owner);
-	SetWindowDirty(WindowClass::ReplaceVehicle, VehicleType::Train);
+	SetWindowDirty(WC_REPLACE_VEHICLE, VEH_TRAIN);
 }
 
 /**

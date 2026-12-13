@@ -5,12 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file tcp_content.cpp Basic functions to receive and send Content packets. */
+/**
+ * @file tcp_content.cpp Basic functions to receive and send Content packets.
+ */
 
 #include "../../stdafx.h"
 #include "../../textfile_gui.h"
 #include "../../newgrf_config.h"
-#include "../../newgrf.h"
 #include "../../base_media_base.h"
 #include "../../base_media_graphics.h"
 #include "../../base_media_music.h"
@@ -47,7 +48,7 @@ bool ContentInfo::IsSelected() const
  */
 bool ContentInfo::IsValid() const
 {
-	return this->state < ContentInfo::State::Invalid && this->type >= ContentType::Begin && this->type < ContentType::End;
+	return this->state < ContentInfo::State::Invalid && this->type >= CONTENT_TYPE_BEGIN && this->type < CONTENT_TYPE_END;
 }
 
 /**
@@ -61,34 +62,34 @@ std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
 	std::optional<std::string_view> tmp;
 	switch (this->type) {
 		default: NOT_REACHED();
-		case ContentType::Ai:
+		case CONTENT_TYPE_AI:
 			tmp = AI::GetScannerInfo()->FindMainScript(*this, true);
 			break;
-		case ContentType::AiLibrary:
+		case CONTENT_TYPE_AI_LIBRARY:
 			tmp = AI::GetScannerLibrary()->FindMainScript(*this, true);
 			break;
-		case ContentType::Gs:
+		case CONTENT_TYPE_GAME:
 			tmp = Game::GetScannerInfo()->FindMainScript(*this, true);
 			break;
-		case ContentType::GsLibrary:
+		case CONTENT_TYPE_GAME_LIBRARY:
 			tmp = Game::GetScannerLibrary()->FindMainScript(*this, true);
 			break;
-		case ContentType::NewGRF: {
-			const GRFConfig *gc = FindGRFConfig(UnflattenNewGRFLabel<GrfID>(std::byteswap(this->unique_id)), FindGRFConfigMode::Exact, &this->md5sum);
+		case CONTENT_TYPE_NEWGRF: {
+			const GRFConfig *gc = FindGRFConfig(std::byteswap(this->unique_id), FGCM_EXACT, &this->md5sum);
 			if (gc != nullptr) tmp = gc->filename;
 			break;
 		}
-		case ContentType::BaseGraphics:
+		case CONTENT_TYPE_BASE_GRAPHICS:
 			tmp = TryGetBaseSetFile(*this, true, BaseGraphics::GetAvailableSets());
 			break;
-		case ContentType::BaseSounds:
+		case CONTENT_TYPE_BASE_SOUNDS:
 			tmp = TryGetBaseSetFile(*this, true, BaseSounds::GetAvailableSets());
 			break;
-		case ContentType::BaseMusic:
+		case CONTENT_TYPE_BASE_MUSIC:
 			tmp = TryGetBaseSetFile(*this, true, BaseMusic::GetAvailableSets());
 			break;
-		case ContentType::Scenario:
-		case ContentType::Heightmap:
+		case CONTENT_TYPE_SCENARIO:
+		case CONTENT_TYPE_HEIGHTMAP:
 			tmp = FindScenario(*this, true);
 			break;
 	}
@@ -104,19 +105,23 @@ std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
  */
 bool NetworkContentSocketHandler::HandlePacket(Packet &p)
 {
-	PacketContentType type = static_cast<PacketContentType>(p.Recv_uint8());
+	PacketContentType type = (PacketContentType)p.Recv_uint8();
 
-	switch (type) {
-		case PacketContentType::ClientInfoList: return this->ReceiveClientInfoList(p);
-		case PacketContentType::ClientInfoID: return this->ReceiveClientInfoID(p);
-		case PacketContentType::ClientInfoExternalID: return this->ReceiveClientInfoExternalID(p);
-		case PacketContentType::ClientInfoExternalIDMD5: return this->ReceiveClientInfoExternalIDMD5(p);
-		case PacketContentType::ServerInfo: return this->ReceiveServerInfo(p);
-		case PacketContentType::ClientContent: return this->ReceiveClientContent(p);
-		case PacketContentType::ServerContent: return this->ReceiveServerContent(p);
+	switch (this->HasClientQuit() ? PACKET_CONTENT_END : type) {
+		case PACKET_CONTENT_CLIENT_INFO_LIST:      return this->Receive_CLIENT_INFO_LIST(p);
+		case PACKET_CONTENT_CLIENT_INFO_ID:        return this->Receive_CLIENT_INFO_ID(p);
+		case PACKET_CONTENT_CLIENT_INFO_EXTID:     return this->Receive_CLIENT_INFO_EXTID(p);
+		case PACKET_CONTENT_CLIENT_INFO_EXTID_MD5: return this->Receive_CLIENT_INFO_EXTID_MD5(p);
+		case PACKET_CONTENT_SERVER_INFO:           return this->Receive_SERVER_INFO(p);
+		case PACKET_CONTENT_CLIENT_CONTENT:        return this->Receive_CLIENT_CONTENT(p);
+		case PACKET_CONTENT_SERVER_CONTENT:        return this->Receive_SERVER_CONTENT(p);
 
 		default:
-			Debug(Facility::Net, Severity::Critical, "[tcp/content] Received invalid packet type {}", type);
+			if (this->HasClientQuit()) {
+				Debug(net, 0, "[tcp/content] Received invalid packet type {}", type);
+			} else {
+				Debug(net, 0, "[tcp/content] Received illegal packet");
+			}
 			return false;
 	}
 }
@@ -165,17 +170,17 @@ bool NetworkContentSocketHandler::ReceivePackets()
  */
 bool NetworkContentSocketHandler::ReceiveInvalidPacket(PacketContentType type)
 {
-	Debug(Facility::Net, Severity::Critical, "[tcp/content] Received illegal packet type {}", type);
+	Debug(net, 0, "[tcp/content] Received illegal packet type {}", type);
 	return false;
 }
 
-bool NetworkContentSocketHandler::ReceiveClientInfoList(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ClientInfoList); }
-bool NetworkContentSocketHandler::ReceiveClientInfoID(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ClientInfoID); }
-bool NetworkContentSocketHandler::ReceiveClientInfoExternalID(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ClientInfoExternalID); }
-bool NetworkContentSocketHandler::ReceiveClientInfoExternalIDMD5(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ClientInfoExternalIDMD5); }
-bool NetworkContentSocketHandler::ReceiveServerInfo(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ServerInfo); }
-bool NetworkContentSocketHandler::ReceiveClientContent(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ClientContent); }
-bool NetworkContentSocketHandler::ReceiveServerContent(Packet &) { return this->ReceiveInvalidPacket(PacketContentType::ServerContent); }
+bool NetworkContentSocketHandler::Receive_CLIENT_INFO_LIST(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_CLIENT_INFO_LIST); }
+bool NetworkContentSocketHandler::Receive_CLIENT_INFO_ID(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_CLIENT_INFO_ID); }
+bool NetworkContentSocketHandler::Receive_CLIENT_INFO_EXTID(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_CLIENT_INFO_EXTID); }
+bool NetworkContentSocketHandler::Receive_CLIENT_INFO_EXTID_MD5(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_CLIENT_INFO_EXTID_MD5); }
+bool NetworkContentSocketHandler::Receive_SERVER_INFO(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_SERVER_INFO); }
+bool NetworkContentSocketHandler::Receive_CLIENT_CONTENT(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_CLIENT_CONTENT); }
+bool NetworkContentSocketHandler::Receive_SERVER_CONTENT(Packet &) { return this->ReceiveInvalidPacket(PACKET_CONTENT_SERVER_CONTENT); }
 
 /**
  * Helper to get the subdirectory a #ContentInfo is located in.
@@ -185,19 +190,19 @@ bool NetworkContentSocketHandler::ReceiveServerContent(Packet &) { return this->
 Subdirectory GetContentInfoSubDir(ContentType type)
 {
 	switch (type) {
-		default: return Subdirectory::None;
-		case ContentType::Ai: return Subdirectory::Ai;
-		case ContentType::AiLibrary: return Subdirectory::AiLibrary;
-		case ContentType::Gs: return Subdirectory::Gs;
-		case ContentType::GsLibrary: return Subdirectory::GsLibrary;
-		case ContentType::NewGRF: return Subdirectory::NewGrf;
+		default: return NO_DIRECTORY;
+		case CONTENT_TYPE_AI:           return AI_DIR;
+		case CONTENT_TYPE_AI_LIBRARY:   return AI_LIBRARY_DIR;
+		case CONTENT_TYPE_GAME:         return GAME_DIR;
+		case CONTENT_TYPE_GAME_LIBRARY: return GAME_LIBRARY_DIR;
+		case CONTENT_TYPE_NEWGRF:       return NEWGRF_DIR;
 
-		case ContentType::BaseGraphics:
-		case ContentType::BaseSounds:
-		case ContentType::BaseMusic:
-			return Subdirectory::Baseset;
+		case CONTENT_TYPE_BASE_GRAPHICS:
+		case CONTENT_TYPE_BASE_SOUNDS:
+		case CONTENT_TYPE_BASE_MUSIC:
+			return BASESET_DIR;
 
-		case ContentType::Scenario: return Subdirectory::Scenario;
-		case ContentType::Heightmap: return Subdirectory::Heightmap;
+		case CONTENT_TYPE_SCENARIO:     return SCENARIO_DIR;
+		case CONTENT_TYPE_HEIGHTMAP:    return HEIGHTMAP_DIR;
 	}
 }

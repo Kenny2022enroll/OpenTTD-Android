@@ -26,10 +26,7 @@ enum class VehicleFlag : uint8_t {
 	PathfinderLost = 7, ///< Vehicle's pathfinder is lost.
 	ServiceIntervalIsCustom = 8, ///< Service interval is custom.
 	ServiceIntervalIsPercent = 9, ///< Service interval is percent.
-	DrivingBackwards = 10, ///< Vehicle is driving backwards.
 };
-
-/** Bitset of \c VehicleFlag elements. */
 using VehicleFlags = EnumBitSet<VehicleFlag, uint16_t>;
 
 /** Various front vehicle properties that are preserved when autoreplacing, using order-backup or switching front engines within a consist. */
@@ -43,7 +40,7 @@ struct BaseConsist {
 
 	TimerGameTick::TickCounter depot_unbunching_last_departure{}; ///< When the vehicle last left its unbunching depot.
 	TimerGameTick::TickCounter depot_unbunching_next_departure{}; ///< When the vehicle will next try to leave its unbunching depot.
-	TimerGameTick::Ticks round_trip_time{}; ///< How many ticks for a single circumnavigation of the orders.
+	TimerGameTick::Ticks round_trip_time;  ///< How many ticks for a single circumnavigation of the orders.
 
 	uint16_t service_interval = 0; ///< The interval for (automatic) servicing; either in days or %.
 
@@ -52,7 +49,6 @@ struct BaseConsist {
 
 	VehicleFlags vehicle_flags{}; ///< Used for gradual loading and other miscellaneous things (@see VehicleFlags enum)
 
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~BaseConsist() = default;
 
 	void CopyConsistPropertiesFrom(const BaseConsist *src);

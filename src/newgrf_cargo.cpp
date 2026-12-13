@@ -8,7 +8,7 @@
 /** @file newgrf_cargo.cpp Implementation of NewGRF cargoes. */
 
 #include "stdafx.h"
-#include "cargotype.h"
+#include "debug.h"
 #include "newgrf_cargo.h"
 #include "newgrf_spritegroup.h"
 
@@ -26,12 +26,12 @@ struct CargoResolverObject : public ResolverObject {
 
 GrfSpecFeature CargoResolverObject::GetFeature() const
 {
-	return GrfSpecFeature::Cargoes;
+	return GSF_CARGOES;
 }
 
 uint32_t CargoResolverObject::GetDebugID() const
 {
-	return FlattenNewGRFLabel(this->cargospec->label);
+	return this->cargospec->label.base();
 }
 
 /**

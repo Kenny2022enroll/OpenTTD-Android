@@ -29,11 +29,11 @@ static const uint NUM_STATIONS_PER_GRF = UINT16_MAX - 1;
  */
 static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	if (last > NUM_STATIONS_PER_GRF) {
-		GrfMsg(Severity::Error, "StationChangeInfo: Station {} is invalid, max {}, ignoring", last, NUM_STATIONS_PER_GRF);
-		return ChangeInfoResult::InvalidId;
+		GrfMsg(1, "StationChangeInfo: Station {} is invalid, max {}, ignoring", last, NUM_STATIONS_PER_GRF);
+		return CIR_INVALID_ID;
 	}
 
 	/* Allocate station specs if necessary */
@@ -44,19 +44,22 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 
 		/* Check that the station we are modifying is defined. */
 		if (statspec == nullptr && prop != 0x08) {
-			GrfMsg(Severity::Warning, "StationChangeInfo: Attempt to modify undefined station {}, ignoring", id);
-			return ChangeInfoResult::InvalidId;
+			GrfMsg(2, "StationChangeInfo: Attempt to modify undefined station {}, ignoring", id);
+			return CIR_INVALID_ID;
 		}
 
 		switch (prop) {
-			case 0x08: // Class ID
+			case 0x08: { // Class ID
 				/* Property 0x08 is special; it is where the station is allocated */
 				if (statspec == nullptr) {
 					statspec = std::make_unique<StationSpec>();
 				}
 
-				statspec->class_index = StationClass::Allocate(buf.ReadLabel<StationClass::GlobalID>());
+				/* Swap classid because we read it in BE meaning WAYP or DFLT */
+				uint32_t classid = buf.ReadDWord();
+				statspec->class_index = StationClass::Allocate(std::byteswap(classid));
 				break;
+			}
 
 			case 0x09: { // Define sprite layout
 				uint16_t tiles = buf.ReadExtendedByte();
@@ -64,21 +67,21 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				statspec->renderdata.reserve(tiles);
 
 				for (uint t = 0; t < tiles; t++) {
-					NewGRFSpriteLayout &dts = statspec->renderdata.emplace_back();
-					dts.consistent_max_offset = UINT16_MAX; // Spritesets are unknown, so no limit.
+					NewGRFSpriteLayout *dts = &statspec->renderdata.emplace_back();
+					dts->consistent_max_offset = UINT16_MAX; // Spritesets are unknown, so no limit.
 
 					if (buf.HasData(4) && buf.PeekDWord() == 0) {
 						buf.Skip(4);
 						extern const DrawTileSpriteSpan _station_display_datas_rail[8];
 						const DrawTileSpriteSpan &dtss = _station_display_datas_rail[t % 8];
-						dts.ground = dtss.ground;
-						dts.seq.insert(dts.seq.end(), dtss.GetSequence().begin(), dtss.GetSequence().end());
+						dts->ground = dtss.ground;
+						dts->seq.insert(dts->seq.end(), dtss.GetSequence().begin(), dtss.GetSequence().end());
 						continue;
 					}
 
-					ReadSpriteLayoutSprite(buf, false, false, false, GrfSpecFeature::Stations, &dts.ground);
+					ReadSpriteLayoutSprite(buf, false, false, false, GSF_STATIONS, &dts->ground);
 					/* On error, bail out immediately. Temporary GRF data was already freed */
-					if (_cur_gps.skip_sprites < 0) return ChangeInfoResult::Disabled;
+					if (_cur_gps.skip_sprites < 0) return CIR_DISABLED;
 
 					std::vector<DrawTileSeqStruct> tmp_layout;
 					for (;;) {
@@ -94,16 +97,16 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 						dtss.extent.y = buf.ReadByte();
 						dtss.extent.z = buf.ReadByte();
 
-						ReadSpriteLayoutSprite(buf, false, true, false, GrfSpecFeature::Stations, &dtss.image);
+						ReadSpriteLayoutSprite(buf, false, true, false, GSF_STATIONS, &dtss.image);
 						/* On error, bail out immediately. Temporary GRF data was already freed */
-						if (_cur_gps.skip_sprites < 0) return ChangeInfoResult::Disabled;
+						if (_cur_gps.skip_sprites < 0) return CIR_DISABLED;
 					}
-					dts.seq = std::move(tmp_layout);
+					dts->seq = std::move(tmp_layout);
 				}
 
 				/* Number of layouts must be even, alternating X and Y */
 				if (statspec->renderdata.size() & 1) {
-					GrfMsg(Severity::Error, "StationChangeInfo: Station {} defines an odd number of sprite layouts, dropping the last item", id);
+					GrfMsg(1, "StationChangeInfo: Station {} defines an odd number of sprite layouts, dropping the last item", id);
 					statspec->renderdata.pop_back();
 				}
 				break;
@@ -114,7 +117,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				const StationSpec *srcstatspec = srcid >= _cur_gps.grffile->stations.size() ? nullptr : _cur_gps.grffile->stations[srcid].get();
 
 				if (srcstatspec == nullptr) {
-					GrfMsg(Severity::Error, "StationChangeInfo: Station {} is not defined, cannot copy sprite layout to {}.", srcid, id);
+					GrfMsg(1, "StationChangeInfo: Station {} is not defined, cannot copy sprite layout to {}.", srcid, id);
 					continue;
 				}
 
@@ -128,7 +131,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 			}
 
 			case 0x0B: // Callback mask
-				statspec->callback_mask = StationCallbackMasks{buf.ReadByte()};
+				statspec->callback_mask = static_cast<StationCallbackMasks>(buf.ReadByte());
 				break;
 
 			case 0x0C: // Disallowed number of platforms
@@ -155,7 +158,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 					/* Ensure the first bit, axis, is zero. The rest of the value is validated during rendering, as we don't know the range yet. */
 					for (auto &tile : layout) {
 						if ((tile & ~1U) != tile) {
-							GrfMsg(Severity::Error, "StationChangeInfo: Invalid tile {} in layout {}x{}", tile, length, number);
+							GrfMsg(1, "StationChangeInfo: Invalid tile {} in layout {}x{}", tile, length, number);
 							tile &= ~1U;
 						}
 					}
@@ -167,7 +170,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				const StationSpec *srcstatspec = srcid >= _cur_gps.grffile->stations.size() ? nullptr : _cur_gps.grffile->stations[srcid].get();
 
 				if (srcstatspec == nullptr) {
-					GrfMsg(Severity::Error, "StationChangeInfo: Station {} is not defined, cannot copy tile layout to {}.", srcid, id);
+					GrfMsg(1, "StationChangeInfo: Station {} is not defined, cannot copy tile layout to {}.", srcid, id);
 					continue;
 				}
 
@@ -196,7 +199,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				if (_cur_gps.grffile->grf_version >= 7) {
 					statspec->cargo_triggers = TranslateRefitMask(buf.ReadDWord());
 				} else {
-					statspec->cargo_triggers = static_cast<CargoTypes>(buf.ReadDWord());
+					statspec->cargo_triggers = (CargoTypes)buf.ReadDWord();
 				}
 				break;
 
@@ -232,7 +235,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 
 			case 0x16: // Animation info
 				statspec->animation.frames = buf.ReadByte();
-				statspec->animation.status = AnimationStatus{buf.ReadByte()};
+				statspec->animation.status = static_cast<AnimationStatus>(buf.ReadByte());
 				break;
 
 			case 0x17: // Animation speed
@@ -240,7 +243,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				break;
 
 			case 0x18: // Animation triggers
-				statspec->animation.triggers = StationAnimationTriggers{buf.ReadWord()};
+				statspec->animation.triggers = static_cast<StationAnimationTriggers>(buf.ReadWord());
 				break;
 
 			/* 0x19 road routing (not implemented) */
@@ -251,15 +254,15 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 				statspec->renderdata.reserve(tiles);
 
 				for (uint t = 0; t < tiles; t++) {
-					NewGRFSpriteLayout &dts = statspec->renderdata.emplace_back();
+					NewGRFSpriteLayout *dts = &statspec->renderdata.emplace_back();
 					uint num_building_sprites = buf.ReadByte();
 					/* On error, bail out immediately. Temporary GRF data was already freed */
-					if (ReadSpriteLayout(buf, num_building_sprites, false, GrfSpecFeature::Stations, true, false, &dts)) return ChangeInfoResult::Disabled;
+					if (ReadSpriteLayout(buf, num_building_sprites, false, GSF_STATIONS, true, false, dts)) return CIR_DISABLED;
 				}
 
 				/* Number of layouts must be even, alternating X and Y */
 				if (statspec->renderdata.size() & 1) {
-					GrfMsg(Severity::Error, "StationChangeInfo: Station {} defines an odd number of sprite layouts, dropping the last item", id);
+					GrfMsg(1, "StationChangeInfo: Station {} defines an odd number of sprite layouts, dropping the last item", id);
 					statspec->renderdata.pop_back();
 				}
 				break;
@@ -288,7 +291,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 			}
 
 			case 0x1F: // Badge list
-				statspec->badges = ReadBadgeList(buf, GrfSpecFeature::Stations);
+				statspec->badges = ReadBadgeList(buf, GSF_STATIONS);
 				break;
 
 			case 0x20: { // Minimum bridge height (extended)
@@ -310,7 +313,7 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 			}
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -318,7 +321,5 @@ static ChangeInfoResult StationChangeInfo(uint first, uint last, int prop, ByteR
 	return ret;
 }
 
-/** @copybrief GrfChangeInfoHandler::Reserve @return Always ChangeInfoResult::Unhandled. */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Stations>::Reserve(uint, uint, int, ByteReader &) { return ChangeInfoResult::Unhandled; }
-/** @copydoc GrfChangeInfoHandler::Activation */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Stations>::Activation(uint first, uint last, int prop, ByteReader &buf) { return StationChangeInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_STATIONS>::Reserve(uint, uint, int, ByteReader &) { return CIR_UNHANDLED; }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_STATIONS>::Activation(uint first, uint last, int prop, ByteReader &buf) { return StationChangeInfo(first, last, prop, buf); }

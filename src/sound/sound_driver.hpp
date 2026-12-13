@@ -31,11 +31,10 @@ public:
 
 	/**
 	 * Get the currently active instance of the sound driver.
-	 * @return The instance.
 	 */
 	static SoundDriver *GetInstance()
 	{
-		return static_cast<SoundDriver *>(DriverFactoryBase::GetActiveDriver(Driver::Type::Sound).get());
+		return static_cast<SoundDriver *>(DriverFactoryBase::GetActiveDriver(Driver::DT_SOUND).get());
 	}
 };
 

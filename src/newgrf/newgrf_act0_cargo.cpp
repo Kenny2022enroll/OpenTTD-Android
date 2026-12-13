@@ -13,7 +13,6 @@
 #include "newgrf_bytereader.h"
 #include "newgrf_internal.h"
 #include "newgrf_stringmapping.h"
-#include "../cargotype.h"
 
 #include "../safeguards.h"
 
@@ -50,11 +49,11 @@ static void MaybeInstallFallbackCargoLabel(uint id, uint last, CargoLabel label)
  */
 static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	if (last > NUM_CARGO) {
-		GrfMsg(Severity::Warning, "CargoChangeInfo: Cargo type {} out of range (max {})", last, NUM_CARGO - 1);
-		return ChangeInfoResult::InvalidId;
+		GrfMsg(2, "CargoChangeInfo: Cargo type {} out of range (max {})", last, NUM_CARGO - 1);
+		return CIR_INVALID_ID;
 	}
 
 	for (uint id = first; id < last; ++id) {
@@ -65,9 +64,9 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				cs->bitnum = buf.ReadByte();
 				if (cs->IsValid()) {
 					cs->grffile = _cur_gps.grffile;
-					_cargo_mask.Set(cs->Index());
+					SetBit(_cargo_mask, id);
 				} else {
-					_cargo_mask.Reset(cs->Index());
+					ClrBit(_cargo_mask, id);
 				}
 				BuildCargoLabelMap();
 				break;
@@ -137,7 +136,7 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				break;
 
 			case 0x17: // Cargo label
-				cs->label = buf.ReadLabel<CargoLabel>();
+				cs->label = CargoLabel{std::byteswap(buf.ReadDWord())};
 				BuildCargoLabelMap();
 				MaybeInstallFallbackCargoLabel(id, last, cs->label);
 				break;
@@ -146,15 +145,15 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				uint8_t substitute_type = buf.ReadByte();
 
 				switch (substitute_type) {
-					case 0x00: cs->town_acceptance_effect = TownAcceptanceEffect::Passengers; break;
-					case 0x02: cs->town_acceptance_effect = TownAcceptanceEffect::Mail; break;
-					case 0x05: cs->town_acceptance_effect = TownAcceptanceEffect::Goods; break;
-					case 0x09: cs->town_acceptance_effect = TownAcceptanceEffect::Water; break;
-					case 0x0B: cs->town_acceptance_effect = TownAcceptanceEffect::Food; break;
+					case 0x00: cs->town_acceptance_effect = TAE_PASSENGERS; break;
+					case 0x02: cs->town_acceptance_effect = TAE_MAIL; break;
+					case 0x05: cs->town_acceptance_effect = TAE_GOODS; break;
+					case 0x09: cs->town_acceptance_effect = TAE_WATER; break;
+					case 0x0B: cs->town_acceptance_effect = TAE_FOOD; break;
 					default:
-						GrfMsg(Severity::Error, "CargoChangeInfo: Unknown town growth substitute value {}, setting to none.", substitute_type);
+						GrfMsg(1, "CargoChangeInfo: Unknown town growth substitute value {}, setting to none.", substitute_type);
 						[[fallthrough]];
-					case 0xFF: cs->town_acceptance_effect = TownAcceptanceEffect::None; break;
+					case 0xFF: cs->town_acceptance_effect = TAE_NONE; break;
 				}
 				break;
 			}
@@ -164,7 +163,7 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				break;
 
 			case 0x1A: // Bitmask of callbacks to use
-				cs->callback_mask = CargoCallbackMasks{buf.ReadByte()};
+				cs->callback_mask = static_cast<CargoCallbackMasks>(buf.ReadByte());
 				break;
 
 			case 0x1D: // Vehicle capacity multiplier
@@ -175,12 +174,12 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				uint8_t substitute_type = buf.ReadByte();
 
 				switch (substitute_type) {
-					case 0x00: cs->town_production_effect = TownProductionEffect::Passengers; break;
-					case 0x02: cs->town_production_effect = TownProductionEffect::Mail; break;
+					case 0x00: cs->town_production_effect = TPE_PASSENGERS; break;
+					case 0x02: cs->town_production_effect = TPE_MAIL; break;
 					default:
-						GrfMsg(Severity::Error, "CargoChangeInfo: Unknown town production substitute value {}, setting to none.", substitute_type);
+						GrfMsg(1, "CargoChangeInfo: Unknown town production substitute value {}, setting to none.", substitute_type);
 						[[fallthrough]];
-					case 0xFF: cs->town_production_effect = TownProductionEffect::None; break;
+					case 0xFF: cs->town_production_effect = TPE_NONE; break;
 				}
 				break;
 			}
@@ -190,7 +189,7 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 				break;
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -198,7 +197,5 @@ static ChangeInfoResult CargoReserveInfo(uint first, uint last, int prop, ByteRe
 	return ret;
 }
 
-/** @copydoc GrfChangeInfoHandler::Reserve */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Cargoes>::Reserve(uint first, uint last, int prop, ByteReader &buf) { return CargoReserveInfo(first, last, prop, buf); }
-/** @copybrief GrfChangeInfoHandler::Activation @return Always ChangeInfoResult::Unhandled. */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Cargoes>::Activation(uint, uint, int, ByteReader &) { return ChangeInfoResult::Unhandled; }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CARGOES>::Reserve(uint first, uint last, int prop, ByteReader &buf) { return CargoReserveInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CARGOES>::Activation(uint, uint, int, ByteReader &) { return CIR_UNHANDLED; }

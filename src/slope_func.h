@@ -21,9 +21,9 @@
  * @param corner A #Corner.
  * @return true iff corner is in a valid range.
  */
-static constexpr bool IsValidCorner(Corner corner)
+static constexpr inline bool IsValidCorner(Corner corner)
 {
-	return corner < Corner::End;
+	return IsInsideMM(corner, 0, CORNER_END);
 }
 
 
@@ -33,19 +33,9 @@ static constexpr bool IsValidCorner(Corner corner)
  * @param s The given #Slope.
  * @return True if the slope is steep, else false.
  */
-static constexpr bool IsSteepSlope(Slope s)
+static constexpr inline bool IsSteepSlope(Slope s)
 {
 	return (s & SLOPE_STEEP) != 0;
-}
-
-/**
- * Removes a steep flag from a slope
- * @param s A #Slope to get modified version of.
- * @return The slope s without the steep flag.
- */
-static constexpr Slope RemoveSteepSlope(Slope s)
-{
-	return s & ~SLOPE_STEEP;
 }
 
 /**
@@ -54,7 +44,7 @@ static constexpr Slope RemoveSteepSlope(Slope s)
  * @param s The given #Slope.
  * @return True if the slope is non-continuous, else false.
  */
-static constexpr bool IsHalftileSlope(Slope s)
+static constexpr inline bool IsHalftileSlope(Slope s)
 {
 	return (s & SLOPE_HALFTILE) != 0;
 }
@@ -67,7 +57,7 @@ static constexpr bool IsHalftileSlope(Slope s)
  * @param s A #Slope.
  * @return The slope s without its halftile slope.
  */
-static constexpr Slope RemoveHalftileSlope(Slope s)
+static constexpr inline Slope RemoveHalftileSlope(Slope s)
 {
 	return s & ~SLOPE_HALFTILE_MASK;
 }
@@ -109,7 +99,7 @@ inline bool IsSlopeWithOneCornerRaised(Slope s)
 inline Slope SlopeWithOneCornerRaised(Corner corner)
 {
 	assert(IsValidCorner(corner));
-	return static_cast<Slope>(1 << to_underlying(corner));
+	return (Slope)(1 << corner);
 }
 
 /**
@@ -137,13 +127,13 @@ inline Corner GetHighestSlopeCorner(Slope s)
 {
 	switch (RemoveHalftileSlope(s)) {
 		case SLOPE_W:
-		case SLOPE_STEEP_W: return Corner::W;
+		case SLOPE_STEEP_W: return CORNER_W;
 		case SLOPE_S:
-		case SLOPE_STEEP_S: return Corner::S;
+		case SLOPE_STEEP_S: return CORNER_S;
 		case SLOPE_E:
-		case SLOPE_STEEP_E: return Corner::E;
+		case SLOPE_STEEP_E: return CORNER_E;
 		case SLOPE_N:
-		case SLOPE_STEEP_N: return Corner::N;
+		case SLOPE_STEEP_N: return CORNER_N;
 		default: NOT_REACHED();
 	}
 }
@@ -155,7 +145,7 @@ inline Corner GetHighestSlopeCorner(Slope s)
  * @param s The #Slope.
  * @return  The corner of the leveled halftile.
  */
-static constexpr Corner GetHalftileSlopeCorner(Slope s)
+static constexpr inline Corner GetHalftileSlopeCorner(Slope s)
 {
 	assert(IsHalftileSlope(s));
 	return (Corner)((s >> 6) & 3);
@@ -167,7 +157,7 @@ static constexpr Corner GetHalftileSlopeCorner(Slope s)
  * @param s The #Slope.
  * @return Relative height of highest corner.
  */
-static constexpr int GetSlopeMaxZ(Slope s)
+static constexpr inline int GetSlopeMaxZ(Slope s)
 {
 	if (s == SLOPE_FLAT) return 0;
 	if (IsSteepSlope(s)) return 2;
@@ -180,7 +170,7 @@ static constexpr int GetSlopeMaxZ(Slope s)
  * @param s The #Slope.
  * @return Relative height of highest corner.
  */
-static constexpr int GetSlopeMaxPixelZ(Slope s)
+static constexpr inline int GetSlopeMaxPixelZ(Slope s)
 {
 	return GetSlopeMaxZ(s) * TILE_HEIGHT;
 }
@@ -193,7 +183,7 @@ static constexpr int GetSlopeMaxPixelZ(Slope s)
  */
 inline Corner OppositeCorner(Corner corner)
 {
-	return static_cast<Corner>(to_underlying(corner) ^ 2);
+	return (Corner)(corner ^ 2);
 }
 
 /**
@@ -244,16 +234,16 @@ inline bool IsInclinedSlope(Slope s)
  * Returns the direction of an inclined slope.
  *
  * @param s A #Slope
- * @return The direction the slope goes up in. Or DiagDirection::Invalid if the slope is not an inclined slope.
+ * @return The direction the slope goes up in. Or INVALID_DIAGDIR if the slope is not an inclined slope.
  */
 inline DiagDirection GetInclinedSlopeDirection(Slope s)
 {
 	switch (s) {
-		case SLOPE_NE: return DiagDirection::NE;
-		case SLOPE_SE: return DiagDirection::SE;
-		case SLOPE_SW: return DiagDirection::SW;
-		case SLOPE_NW: return DiagDirection::NW;
-		default: return DiagDirection::Invalid;
+		case SLOPE_NE: return DIAGDIR_NE;
+		case SLOPE_SE: return DIAGDIR_SE;
+		case SLOPE_SW: return DIAGDIR_SW;
+		case SLOPE_NW: return DIAGDIR_NW;
+		default: return INVALID_DIAGDIR;
 	}
 }
 
@@ -266,10 +256,10 @@ inline DiagDirection GetInclinedSlopeDirection(Slope s)
 inline Slope InclinedSlope(DiagDirection dir)
 {
 	switch (dir) {
-		case DiagDirection::NE: return SLOPE_NE;
-		case DiagDirection::SE: return SLOPE_SE;
-		case DiagDirection::SW: return SLOPE_SW;
-		case DiagDirection::NW: return SLOPE_NW;
+		case DIAGDIR_NE: return SLOPE_NE;
+		case DIAGDIR_SE: return SLOPE_SE;
+		case DIAGDIR_SW: return SLOPE_SW;
+		case DIAGDIR_NW: return SLOPE_NW;
 		default: NOT_REACHED();
 	}
 }
@@ -281,22 +271,22 @@ inline Slope InclinedSlope(DiagDirection dir)
  * @param corner The #Corner of the halftile.
  * @return The #Slope s with the halftile slope added.
  */
-static constexpr Slope HalftileSlope(Slope s, Corner corner)
+static constexpr inline Slope HalftileSlope(Slope s, Corner corner)
 {
 	assert(IsValidCorner(corner));
-	return static_cast<Slope>(s | SLOPE_HALFTILE | (to_underlying(corner) << 6));
+	return (Slope)(s | SLOPE_HALFTILE | (corner << 6));
 }
 
 
 /**
- * Tests whether the given foundation is a foundation.
+ * Tests for FOUNDATION_NONE.
  *
  * @param f  Maybe a #Foundation.
  * @return   true iff f is a foundation.
  */
 inline bool IsFoundation(Foundation f)
 {
-	return f != Foundation::None;
+	return f != FOUNDATION_NONE;
 }
 
 /**
@@ -307,7 +297,7 @@ inline bool IsFoundation(Foundation f)
  */
 inline bool IsLeveledFoundation(Foundation f)
 {
-	return f == Foundation::Leveled;
+	return f == FOUNDATION_LEVELED;
 }
 
 /**
@@ -318,32 +308,32 @@ inline bool IsLeveledFoundation(Foundation f)
  */
 inline bool IsInclinedFoundation(Foundation f)
 {
-	return (f == Foundation::InclinedX) || (f == Foundation::InclinedY);
+	return (f == FOUNDATION_INCLINED_X) || (f == FOUNDATION_INCLINED_Y);
 }
 
 /**
- * Tests if a foundation is a non-continuous foundation, i.e. halftile-foundation or Foundation::SteepBoth.
+ * Tests if a foundation is a non-continuous foundation, i.e. halftile-foundation or FOUNDATION_STEEP_BOTH.
  *
  * @param f  The #Foundation.
  * @return   true iff f is a non-continuous foundation
  */
 inline bool IsNonContinuousFoundation(Foundation f)
 {
-	return IsInsideMM(f, Foundation::SteepBoth, Foundation::HalfTileEnd);
+	return IsInsideMM(f, FOUNDATION_STEEP_BOTH, FOUNDATION_HALFTILE_N + 1);
 }
 
 /**
  * Returns the halftile corner of a halftile-foundation
  *
- * @pre f != Foundation::SteepBoth
+ * @pre f != FOUNDATION_STEEP_BOTH
  *
  * @param f  The #Foundation.
  * @return   The #Corner with track.
  */
 inline Corner GetHalftileFoundationCorner(Foundation f)
 {
-	assert(IsInsideMM(f, Foundation::HalfTileW, Foundation::HalfTileEnd));
-	return static_cast<Corner>(to_underlying(f) - to_underlying(Foundation::HalfTileW));
+	assert(IsInsideMM(f, FOUNDATION_HALFTILE_W, FOUNDATION_HALFTILE_N + 1));
+	return (Corner)(f - FOUNDATION_HALFTILE_W);
 }
 
 /**
@@ -354,7 +344,7 @@ inline Corner GetHalftileFoundationCorner(Foundation f)
  */
 inline bool IsSpecialRailFoundation(Foundation f)
 {
-	return IsInsideMM(f, Foundation::RailW, Foundation::End);
+	return IsInsideMM(f, FOUNDATION_RAIL_W, FOUNDATION_RAIL_N + 1);
 }
 
 /**
@@ -366,17 +356,19 @@ inline bool IsSpecialRailFoundation(Foundation f)
 inline Corner GetRailFoundationCorner(Foundation f)
 {
 	assert(IsSpecialRailFoundation(f));
-	return static_cast<Corner>(to_underlying(f) - to_underlying(Foundation::RailW));
+	return (Corner)(f - FOUNDATION_RAIL_W);
 }
 
 /**
  * Returns the foundation needed to flatten a slope.
+ * The returned foundation is either FOUNDATION_NONE if the tile was already flat, or FOUNDATION_LEVELED.
+ *
  * @param s  The current #Slope.
- * @return Either Foundation::None if the tile was already flat, or Foundation::Leveled.
+ * @return   The needed #Foundation.
  */
 inline Foundation FlatteningFoundation(Slope s)
 {
-	return (s == SLOPE_FLAT ? Foundation::None : Foundation::Leveled);
+	return (s == SLOPE_FLAT ? FOUNDATION_NONE : FOUNDATION_LEVELED);
 }
 
 /**
@@ -387,7 +379,7 @@ inline Foundation FlatteningFoundation(Slope s)
  */
 inline Foundation InclinedFoundation(Axis axis)
 {
-	return (axis == Axis::X ? Foundation::InclinedX : Foundation::InclinedY);
+	return (axis == AXIS_X ? FOUNDATION_INCLINED_X : FOUNDATION_INCLINED_Y);
 }
 
 /**
@@ -399,7 +391,7 @@ inline Foundation InclinedFoundation(Axis axis)
 inline Foundation HalftileFoundation(Corner corner)
 {
 	assert(IsValidCorner(corner));
-	return static_cast<Foundation>(static_cast<uint>(Foundation::HalfTileW) + static_cast<uint>(corner));
+	return static_cast<Foundation>(static_cast<uint>(FOUNDATION_HALFTILE_W) + static_cast<uint>(corner));
 }
 
 /**
@@ -411,7 +403,7 @@ inline Foundation HalftileFoundation(Corner corner)
 inline Foundation SpecialRailFoundation(Corner corner)
 {
 	assert(IsValidCorner(corner));
-	return static_cast<Foundation>(static_cast<uint>(Foundation::RailW) + static_cast<uint>(corner));
+	return static_cast<Foundation>(static_cast<uint>(FOUNDATION_RAIL_W) + static_cast<uint>(corner));
 }
 
 /**
@@ -422,7 +414,7 @@ inline Foundation SpecialRailFoundation(Corner corner)
  */
 inline uint SlopeToSpriteOffset(Slope s)
 {
-	extern const SlopeIndexArray<uint8_t> _slope_to_sprite_offset;
+	extern const uint8_t _slope_to_sprite_offset[32];
 	return _slope_to_sprite_offset[s];
 }
 

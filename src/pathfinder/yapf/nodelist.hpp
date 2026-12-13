@@ -37,47 +37,32 @@ public:
 		this->new_node = nullptr;
 	}
 
-	/**
-	 * Get open node count.
-	 * @return Number of open nodes.
-	 */
+	/** return number of open nodes */
 	inline int OpenCount()
 	{
 		return this->open_nodes.Count();
 	}
 
-	/**
-	 * Get closed node count.
-	 * @return Number of closed nodes.
-	 */
+	/** return number of closed nodes */
 	inline int ClosedCount()
 	{
 		return this->closed_nodes.Count();
 	}
 
-	/**
-	 * Get the total node count.
-	 * @return The total number of nodes.
-	 */
+	/** return the total number of nodes. */
 	inline int TotalCount()
 	{
 		return this->items.Length();
 	}
 
-	/**
-	 * Allocate new data item from items.
-	 * @return The allocated node.
-	 */
+	/** allocate new data item from items */
 	inline Titem &CreateNewNode()
 	{
 		if (this->new_node == nullptr) this->new_node = &this->items.emplace_back();
 		return *this->new_node;
 	}
 
-	/**
-	 * Notify the nodelist that we don't want to discard the given node.
-	 * @param item The new best node.
-	 */
+	/** Notify the nodelist that we don't want to discard the given node. */
 	inline void FoundBestNode(Titem &item)
 	{
 		/* for now it is enough to invalidate new_node if it is our given node */
@@ -87,10 +72,7 @@ public:
 		/* TODO: do we need to store best nodes found in some extra list/array? Probably not now. */
 	}
 
-	/**
-	 * Insert given item as open node (into open_nodes and open_queue).
-	 * @param item The node to add.
-	 */
+	/** insert given item as open node (into open_nodes and open_queue) */
 	inline void InsertOpenNode(Titem &item)
 	{
 		assert(this->closed_nodes.Find(item.GetKey()) == nullptr);
@@ -101,10 +83,7 @@ public:
 		}
 	}
 
-	/**
-	 * Get the open node at the begin of the open queue.
-	 * @return The best open node, or \c nullptr when there isn't any.
-	 */
+	/** return the best open node */
 	inline Titem *GetBestOpenNode()
 	{
 		if (!this->open_queue.IsEmpty()) {
@@ -113,10 +92,7 @@ public:
 		return nullptr;
 	}
 
-	/**
-	 * Remove and return the best open node.
-	 * @return The best open node, or \c nullptr when there isn't any.
-	 */
+	/** remove and return the best open node */
 	inline Titem *PopBestOpenNode()
 	{
 		if (!this->open_queue.IsEmpty()) {
@@ -127,21 +103,13 @@ public:
 		return nullptr;
 	}
 
-	/**
-	 * Find an open node by key.
-	 * @param key The key to look for.
-	 * @return The open node specified by a key or \c nullptr if not found.
-	 */
+	/** return the open node specified by a key or nullptr if not found */
 	inline Titem *FindOpenNode(const Key &key)
 	{
 		return this->open_nodes.Find(key);
 	}
 
-	/**
-	 * Find and remove an open node by key.
-	 * @param key The key to look for.
-	 * @return The open node specified by a key.
-	 */
+	/** remove and return the open node specified by a key */
 	inline Titem &PopOpenNode(const Key &key)
 	{
 		Titem &item = this->open_nodes.Pop(key);
@@ -150,40 +118,26 @@ public:
 		return item;
 	}
 
-	/**
-	 * Insert the given item into the closed nodes set.
-	 * @param item The item to add.
-	 */
+	/** close node */
 	inline void InsertClosedNode(Titem &item)
 	{
 		assert(this->open_nodes.Find(item.GetKey()) == nullptr);
 		this->closed_nodes.Push(item);
 	}
 
-	/**
-	 * Find a closed node by its key.
-	 * @param key The key to look for.
-	 * @return The closed node specified by a key or \c nullptr if not found.
-	 */
+	/** return the closed node specified by a key or nullptr if not found */
 	inline Titem *FindClosedNode(const Key &key)
 	{
 		return this->closed_nodes.Find(key);
 	}
 
-	/**
-	 * Get a particular item.
-	 * @param index The index of the item.
-	 * @return The item.
-	 */
+	/** Get a particular item. */
 	inline Titem &ItemAt(int index)
 	{
 		return this->items[index];
 	}
 
-	/**
-	 * Helper for creating output of this array.
-	 * @param dmp The data to dump.
-	 */
+	/** Helper for creating output of this array. */
 	template <class D>
 	void Dump(D &dmp) const
 	{

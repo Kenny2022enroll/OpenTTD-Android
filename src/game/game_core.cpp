@@ -31,20 +31,22 @@
 /* static */ void Game::GameLoop()
 {
 	if (_networking && !_network_server) {
-		PerformanceMeasurer::SetInactive(PerformanceElement::GameScript);
+		PerformanceMeasurer::SetInactive(PFE_GAMESCRIPT);
 		return;
 	}
 	if (Game::instance == nullptr) {
-		PerformanceMeasurer::SetInactive(PerformanceElement::GameScript);
+		PerformanceMeasurer::SetInactive(PFE_GAMESCRIPT);
 		return;
 	}
 
-	PerformanceMeasurer framerate(PerformanceElement::GameScript);
+	PerformanceMeasurer framerate(PFE_GAMESCRIPT);
 
 	Game::frame_counter++;
 
-	AutoRestoreBackup cur_company(_current_company, OWNER_DEITY);
+	Backup<CompanyID> cur_company(_current_company);
+	cur_company.Change(OWNER_DEITY);
 	Game::instance->GameLoop();
+	cur_company.Restore();
 
 	/* Occasionally collect garbage */
 	if ((Game::frame_counter & 255) == 0) {
@@ -72,18 +74,19 @@
 	if (Game::instance != nullptr) return;
 
 	/* Don't start GameScripts in intro */
-	if (_game_mode == GameMode::Menu) return;
+	if (_game_mode == GM_MENU) return;
 
 	/* Clients shouldn't start GameScripts */
 	if (_networking && !_network_server) return;
 
-	GameConfig *config = GameConfig::GetConfig(GameConfig::ScriptSettingSource::ForceCurrentGame);
+	GameConfig *config = GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME);
 	GameInfo *info = config->GetInfo();
 	if (info == nullptr) return;
 
 	config->AnchorUnchangeableSettings();
 
-	AutoRestoreBackup cur_company(_current_company, OWNER_DEITY);
+	Backup<CompanyID> cur_company(_current_company);
+	cur_company.Change(OWNER_DEITY);
 
 	Game::info = info;
 	Game::instance = std::make_unique<GameInstance>();
@@ -91,7 +94,9 @@
 	Game::instance->LoadOnStack(config->GetToLoadData());
 	config->SetToLoadData(nullptr);
 
-	InvalidateWindowClassesData(WindowClass::ScriptDebug, -1);
+	cur_company.Restore();
+
+	InvalidateWindowClassesData(WC_SCRIPT_DEBUG, -1);
 }
 
 /* static */ void Game::Uninitialize(bool keepConfig)
@@ -143,8 +148,9 @@
 	}
 
 	/* Queue the event */
-	AutoRestoreBackup cur_company(_current_company, OWNER_DEITY);
+	Backup<CompanyID> cur_company(_current_company, OWNER_DEITY);
 	Game::instance->InsertEvent(event);
+	cur_company.Restore();
 }
 
 /* static */ void Game::ResetConfig()
@@ -153,7 +159,7 @@
 	 *  the GameConfig. If not, remove the Game from the list. */
 	if (_settings_game.script_config.game != nullptr && _settings_game.script_config.game->HasScript()) {
 		if (!_settings_game.script_config.game->ResetInfo(true)) {
-			Debug(Facility::Script, Severity::Critical, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_game.script_config.game->GetName());
+			Debug(script, 0, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_game.script_config.game->GetName());
 			_settings_game.script_config.game->Change(std::nullopt);
 			if (Game::instance != nullptr) Game::ResetInstance();
 		} else if (Game::instance != nullptr) {
@@ -162,7 +168,7 @@
 	}
 	if (_settings_newgame.script_config.game != nullptr && _settings_newgame.script_config.game->HasScript()) {
 		if (!_settings_newgame.script_config.game->ResetInfo(false)) {
-			Debug(Facility::Script, Severity::Critical, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_newgame.script_config.game->GetName());
+			Debug(script, 0, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_newgame.script_config.game->GetName());
 			_settings_newgame.script_config.game->Change(std::nullopt);
 		}
 	}
@@ -176,18 +182,19 @@
 	Game::scanner_library->RescanDir();
 	ResetConfig();
 
-	InvalidateWindowData(WindowClass::ScriptList, 0, 1);
-	SetWindowClassesDirty(WindowClass::ScriptDebug);
-	InvalidateWindowClassesData(WindowClass::ScriptSettings);
-	InvalidateWindowClassesData(WindowClass::GameOptions);
+	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
+	SetWindowClassesDirty(WC_SCRIPT_DEBUG);
+	InvalidateWindowClassesData(WC_SCRIPT_SETTINGS);
+	InvalidateWindowClassesData(WC_GAME_OPTIONS);
 }
 
 
 /* static */ void Game::Save()
 {
 	if (Game::instance != nullptr && (!_networking || _network_server)) {
-		AutoRestoreBackup cur_company(_current_company, OWNER_DEITY);
+		Backup<CompanyID> cur_company(_current_company, OWNER_DEITY);
 		Game::instance->Save();
+		cur_company.Restore();
 	} else {
 		GameInstance::SaveEmpty();
 	}
@@ -198,9 +205,9 @@
 	Game::scanner_info->GetConsoleList(output_iterator, newest_only);
 }
 
-/* static */ void Game::GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only)
+/* static */ void Game::GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator)
 {
-	Game::scanner_library->GetConsoleList(output_iterator, newest_only);
+	Game::scanner_library->GetConsoleList(output_iterator, true);
 }
 
 /* static */ const ScriptInfoList *Game::GetInfoList()
@@ -230,40 +237,25 @@
 }
 
 /**
- * Check whether we have an Game with the exact characteristics as ci.
+ * Check whether we have an Game (library) with the exact characteristics as ci.
  * @param ci the characteristics to search on (shortname and md5sum)
  * @param md5sum whether to check the MD5 checksum
- * @return true iff we have an Game matching.
+ * @return true iff we have an Game (library) matching.
  */
 /* static */ bool Game::HasGame(const ContentInfo &ci, bool md5sum)
 {
 	return Game::scanner_info->HasScript(ci, md5sum);
 }
 
-/**
- * Check whether we have an Game library with the exact characteristics as ci.
- * @param ci the characteristics to search on (shortname and md5sum)
- * @param md5sum whether to check the MD5 checksum
- * @return true iff we have an Game library matching.
- */
 /* static */ bool Game::HasGameLibrary(const ContentInfo &ci, bool md5sum)
 {
 	return Game::scanner_library->HasScript(ci, md5sum);
 }
 
-/**
- * Get the scanner info for Game scripts.
- * @return The Game Script scanner info.
- */
 /* static */ GameScannerInfo *Game::GetScannerInfo()
 {
 	return Game::scanner_info.get();
 }
-
-/**
- * Get the scanner info for Game script libraries.
- * @return The Game script library scanner info.
- */
 /* static */ GameScannerLibrary *Game::GetScannerLibrary()
 {
 	return Game::scanner_library.get();

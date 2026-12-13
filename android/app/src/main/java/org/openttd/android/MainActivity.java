@@ -1,9 +1,12 @@
 package org.openttd.android;
 
+import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.AssetManager;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.InputDevice;
 
 import org.libsdl.app.SDLActivity;
 
@@ -24,9 +27,30 @@ import java.io.OutputStream;
 public final class MainActivity extends SDLActivity {
     private static final String TAG = "OpenTTD/Android";
     private static final String ASSET_ROOT = "openttd";
-    private static final int DATA_VERSION = 1;
+    /* 15 = first 15.3 package; replaces resources copied by 17.0 builds. */
+    private static final int DATA_VERSION = 15;
 
     private File dataDir;
+    private InputManager inputManager;
+    private boolean mouseConnected;
+
+    private final InputManager.InputDeviceListener inputDeviceListener =
+            new InputManager.InputDeviceListener() {
+                @Override
+                public void onInputDeviceAdded(int deviceId) {
+                    updateMouseConnected();
+                }
+
+                @Override
+                public void onInputDeviceRemoved(int deviceId) {
+                    updateMouseConnected();
+                }
+
+                @Override
+                public void onInputDeviceChanged(int deviceId) {
+                    updateMouseConnected();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,6 +65,55 @@ public final class MainActivity extends SDLActivity {
             Log.e(TAG, "Failed to prepare game data", e);
         }
         super.onCreate(savedInstanceState);
+
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(inputDeviceListener, null);
+            updateMouseConnected();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (inputManager != null) {
+            inputManager.unregisterInputDeviceListener(inputDeviceListener);
+            inputManager = null;
+        }
+        super.onDestroy();
+    }
+
+    private void updateMouseConnected() {
+        if (inputManager == null) return;
+
+        boolean connected = false;
+        for (int deviceId : inputManager.getInputDeviceIds()) {
+            InputDevice device = inputManager.getInputDevice(deviceId);
+            if (device == null) continue;
+
+            int sources = device.getSources();
+            if ((sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
+                    (sources & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE) {
+                connected = true;
+                break;
+            }
+        }
+
+        if (connected != mouseConnected) {
+            mouseConnected = connected;
+            Log.i(TAG, "Physical mouse " + (connected ? "connected" : "disconnected"));
+        }
+        try {
+            nativeSetMouseConnected(connected);
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Native mouse mode unavailable", e);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        /* Devices may have been connected or removed while the activity was stopped. */
+        updateMouseConnected();
     }
 
     @Override
@@ -66,11 +139,14 @@ public final class MainActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[]{"SDL3", "main"};
+        return new String[]{"SDL2", "main"};
     }
 
     /** Writes openttd.cfg from the native side; see onPause(). */
     private static native void nativeSaveConfig();
+
+    /** Switches between finger gestures and SDL's physical-mouse handling. */
+    private static native void nativeSetMouseConnected(boolean connected);
 
     @Override
     protected String[] getArguments() {
@@ -111,8 +187,22 @@ public final class MainActivity extends SDLActivity {
         File versionFile = new File(dataDir, ".android-data-version");
         boolean current = versionFile.isFile() && readVersion(versionFile) == DATA_VERSION;
         if (!current) {
+            // 17.0 shipped these compatibility scripts, but 15.3 does not.
+            // Remove only the known obsolete files; user-installed AI/GS
+            // scripts in the same directories must be preserved.
+            for (String directory : new String[]{"ai", "game"}) {
+                for (String name : new String[]{"compat_15.nut", "compat_16.nut"}) {
+                    deleteIfExists(new File(new File(dataDir, directory), name));
+                }
+            }
             copyAssetTree(ASSET_ROOT, dataDir);
             writeVersion(versionFile);
+        }
+    }
+
+    private static void deleteIfExists(File file) throws IOException {
+        if (file.isFile() && !file.delete()) {
+            throw new IOException("Cannot delete " + file);
         }
     }
 

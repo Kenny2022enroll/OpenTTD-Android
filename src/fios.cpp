@@ -5,14 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file fios.cpp This file contains functions for building file lists for the save/load dialogs. */
+/**
+ * @file fios.cpp
+ * This file contains functions for building file lists for the save/load dialogs.
+ */
 
 #include "stdafx.h"
 #include "3rdparty/md5/md5.h"
-#include "core/container_func.hpp"
 #include "core/string_consumer.hpp"
 #include "fileio_func.h"
 #include "fios.h"
+#include "network/network_content.h"
 #include "screenshot.h"
 #include "string_func.h"
 #include "strings_func.h"
@@ -25,7 +28,9 @@
 
 #include "safeguards.h"
 
+/* Variables to display file lists */
 static std::string *_fios_path = nullptr;
+SortingBits _savegame_sort_order = SORT_BY_DATE | SORT_DESCENDING;
 
 /* OS-specific functions are taken from their respective files (win32/unix .c) */
 extern bool FiosIsRoot(const std::string &path);
@@ -35,45 +40,52 @@ extern void FiosGetDrives(FileList &file_list);
 /* get the name of an oldstyle savegame */
 extern std::string GetOldSaveGameName(std::string_view file);
 
-/** Sort files by their name. @copydoc GUIList::Sorter */
-bool FiosItemNameSorter(const FiosItem &a, const FiosItem &b)
+/**
+ * Compare two FiosItem's. Used with sort when sorting the file list.
+ * @param other The FiosItem to compare to.
+ * @return for ascending order: returns true if da < db. Vice versa for descending order.
+ */
+bool FiosItem::operator< (const FiosItem &other) const
 {
-	return StrNaturalCompare(a.title.GetDecodedString(), b.title.GetDecodedString()) < 0;
-}
+	int r = false;
 
-/** Sort files by their modification date, and name when they are equal. @copydoc GUIList::Sorter */
-bool FiosItemModificationDateSorter(const FiosItem &a, const FiosItem &b)
-{
-	if (a.mtime == b.mtime) return FiosItemNameSorter(a, b);
-	return a.mtime < b.mtime;
+	if ((_savegame_sort_order & SORT_BY_NAME) == 0 && (*this).mtime != other.mtime) {
+		r = ClampTo<int32_t>(this->mtime - other.mtime);
+	} else {
+		r = StrNaturalCompare(this->title.GetDecodedString(), other.title.GetDecodedString());
+	}
+	if (r == 0) return false;
+	return (_savegame_sort_order & SORT_DESCENDING) ? r > 0 : r < 0;
 }
 
 /**
  * Construct a file list with the given kind of files, for the stated purpose.
  * @param abstract_filetype Kind of files to collect.
- * @param fop Purpose of the collection, either #SaveLoadOperation::Load or #SaveLoadOperation::Save.
+ * @param fop Purpose of the collection, either #SLO_LOAD or #SLO_SAVE.
  * @param show_dirs Whether to show directories.
  */
 void FileList::BuildFileList(AbstractFileType abstract_filetype, SaveLoadOperation fop, bool show_dirs)
 {
-	assert(fop == SaveLoadOperation::Load || fop == SaveLoadOperation::Save);
+	this->clear();
+
+	assert(fop == SLO_LOAD || fop == SLO_SAVE);
 	switch (abstract_filetype) {
-		case AbstractFileType::None:
+		case FT_NONE:
 			break;
 
-		case AbstractFileType::Savegame:
+		case FT_SAVEGAME:
 			FiosGetSavegameList(fop, show_dirs, *this);
 			break;
 
-		case AbstractFileType::Scenario:
+		case FT_SCENARIO:
 			FiosGetScenarioList(fop, show_dirs, *this);
 			break;
 
-		case AbstractFileType::Heightmap:
+		case FT_HEIGHTMAP:
 			FiosGetHeightmapList(fop, show_dirs, *this);
 			break;
 
-		case AbstractFileType::TownData:
+		case FT_TOWN_DATA:
 			FiosGetTownDataList(fop, show_dirs, *this);
 			break;
 
@@ -115,55 +127,11 @@ const FiosItem *FileList::FindItem(std::string_view file)
 }
 
 /**
- * Test if the given item exists.
- * @param type The type of the item.
- * @param name The name of the item.
- * @return \c true iff the item exists in the list.
- */
-bool FileList::ItemExists(FiosType type, const std::string &name)
-{
-	return std::ranges::any_of(*this, [type, &name](const FiosItem &fios) { return fios.type == type && fios.name == name; });
-}
-
-/**
  * Get the current path/working directory.
- * @return The current path.
  */
 std::string FiosGetCurrentPath()
 {
 	return *_fios_path;
-}
-
-/**
- * Create a new subdirectory inside the current FIOS path.
- * The caller must validate the name against path traversal. This function only reports the OS-level result.
- * @param name Name of the directory to create (a single path segment, not a path).
- * @return The outcome of the creation attempt.
- */
-DirectoryCreateResult FiosCreateDirectory(std::string_view name)
-{
-	assert(_fios_path != nullptr);
-
-	/* Remove trailing path separator, if present. */
-	std::string_view base = *_fios_path;
-	if (!base.empty() && base.back() == PATHSEPCHAR) base.remove_suffix(1);
-	/* Join with a single separator, converting via OTTD2FS so non-ASCII names work on Windows. */
-	std::filesystem::path target = OTTD2FS(fmt::format("{}{}{}", base, PATHSEP, name));
-
-	std::error_code error_code;
-	if (std::filesystem::create_directory(target, error_code)) {
-		return DirectoryCreateResult::Success;
-	}
-
-	/* A false return with no error means the target already exists. Confirm it is a directory to tell it apart from a stray file or other entry. */
-	if (!error_code) {
-		return std::filesystem::is_directory(target, error_code) ? DirectoryCreateResult::AlreadyExists : DirectoryCreateResult::OtherError;
-	}
-
-	/* An existing non-directory file shows up here as file_exists. */
-	if (error_code == std::errc::file_exists) return DirectoryCreateResult::AlreadyExists;
-	if (error_code == std::errc::permission_denied || error_code == std::errc::read_only_file_system) return DirectoryCreateResult::PermissionDenied;
-	return DirectoryCreateResult::OtherError;
 }
 
 /**
@@ -174,17 +142,17 @@ DirectoryCreateResult FiosCreateDirectory(std::string_view name)
 bool FiosBrowseTo(const FiosItem *item)
 {
 	switch (item->type.detailed) {
-		case DetailedFileType::FiosDrive:
+		case DFT_FIOS_DRIVE:
 #if defined(_WIN32)
 			assert(_fios_path != nullptr);
 			*_fios_path = std::string{ item->name, 0, 1 } + ":" PATHSEP;
 #endif
 			break;
 
-		case DetailedFileType::Invalid:
+		case DFT_INVALID:
 			break;
 
-		case DetailedFileType::FiosParent: {
+		case DFT_FIOS_PARENT: {
 			assert(_fios_path != nullptr);
 			auto s = _fios_path->find_last_of(PATHSEPCHAR);
 			if (s != std::string::npos && s != 0) {
@@ -198,13 +166,13 @@ bool FiosBrowseTo(const FiosItem *item)
 			break;
 		}
 
-		case DetailedFileType::FiosDirectory:
+		case DFT_FIOS_DIR:
 			assert(_fios_path != nullptr);
 			*_fios_path += item->name;
 			*_fios_path += PATHSEP;
 			break;
 
-		case DetailedFileType::FiosDirect:
+		case DFT_FIOS_DIRECT:
 			assert(_fios_path != nullptr);
 			*_fios_path = item->name;
 			break;
@@ -247,7 +215,7 @@ static std::string FiosMakeFilename(const std::string *path, std::string_view na
  */
 std::string FiosMakeSavegameName(std::string_view name)
 {
-	std::string_view extension = (_game_mode == GameMode::Editor) ? ".scn" : ".sav";
+	std::string_view extension = (_game_mode == GM_EDITOR) ? ".scn" : ".sav";
 
 	return FiosMakeFilename(_fios_path, name, extension);
 }
@@ -282,7 +250,7 @@ public:
 			fop(fop), callback_proc(callback_proc), file_list(file_list)
 	{}
 
-	bool AddFile(const std::string &filename, size_t, const std::string &) override;
+	bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename) override;
 };
 
 /**
@@ -294,31 +262,34 @@ bool FiosFileScanner::AddFile(const std::string &filename, size_t, const std::st
 {
 	auto sep = filename.rfind('.');
 	if (sep == std::string::npos) return false;
-	std::string_view ext = std::string_view{filename}.substr(sep);
+	std::string ext = filename.substr(sep);
 
 	auto [type, title] = this->callback_proc(this->fop, filename, ext);
 	if (type == FIOS_TYPE_INVALID) return false;
-	if (this->file_list.ItemExists(type, filename)) return false;
 
-	FiosItem &fios = file_list.emplace_back();
+	for (const auto &fios : file_list) {
+		if (filename == fios.name) return false;
+	}
+
+	FiosItem *fios = &file_list.emplace_back();
 
 	std::error_code error_code;
 	auto write_time = std::filesystem::last_write_time(OTTD2FS(filename), error_code);
 	if (error_code) {
-		fios.mtime = 0;
+		fios->mtime = 0;
 	} else {
-		fios.mtime = std::chrono::duration_cast<std::chrono::milliseconds>(write_time.time_since_epoch()).count();
+		fios->mtime = std::chrono::duration_cast<std::chrono::milliseconds>(write_time.time_since_epoch()).count();
 	}
 
-	fios.type = type;
-	fios.name = filename;
+	fios->type = type;
+	fios->name = filename;
 
 	/* If the file doesn't have a title, use its filename */
 	if (title.empty()) {
 		auto ps = filename.rfind(PATHSEPCHAR);
-		fios.title = GetEncodedString(STR_JUST_RAW_STRING, StrMakeValid(filename.substr((ps == std::string::npos ? 0 : ps + 1))));
+		fios->title = GetEncodedString(STR_JUST_RAW_STRING, StrMakeValid(filename.substr((ps == std::string::npos ? 0 : ps + 1))));
 	} else {
-		fios.title = GetEncodedString(STR_JUST_RAW_STRING, StrMakeValid(title));
+		fios->title = GetEncodedString(STR_JUST_RAW_STRING, StrMakeValid(title));
 	};
 
 	return true;
@@ -335,22 +306,21 @@ bool FiosFileScanner::AddFile(const std::string &filename, size_t, const std::st
  */
 static void FiosGetFileList(SaveLoadOperation fop, bool show_dirs, FiosGetTypeAndNameProc *callback_proc, Subdirectory subdir, FileList &file_list)
 {
-	/* We only want to sort items added to the list to preserve existing order. */
-	size_t sort_start = file_list.size();
+	size_t sort_start = 0;
+
+	file_list.clear();
 
 	assert(_fios_path != nullptr);
 
 	if (show_dirs) {
 		/* A parent directory link exists if we are not in the root directory */
 		if (!FiosIsRoot(*_fios_path)) {
-			if (!file_list.ItemExists(FIOS_TYPE_PARENT, "..")) {
-				FiosItem &fios = file_list.emplace_back();
-				fios.type = FIOS_TYPE_PARENT;
-				fios.mtime = 0;
-				fios.name = "..";
-				fios.title = GetEncodedString(STR_SAVELOAD_PARENT_DIRECTORY, ".."sv);
-				sort_start = file_list.size();
-			}
+			FiosItem &fios = file_list.emplace_back();
+			fios.type = FIOS_TYPE_PARENT;
+			fios.mtime = 0;
+			fios.name = "..";
+			fios.title = GetEncodedString(STR_SAVELOAD_PARENT_DIRECTORY, ".."sv);
+			sort_start = file_list.size();
 		}
 
 		/* Show subdirectories */
@@ -359,18 +329,18 @@ static void FiosGetFileList(SaveLoadOperation fop, bool show_dirs, FiosGetTypeAn
 			if (!dir_entry.is_directory()) continue;
 			if (FiosIsHiddenFile(dir_entry) && dir_entry.path().filename() != PERSONAL_DIR) continue;
 
-			std::string name = FS2OTTD(dir_entry.path().filename().native());
-			if (!file_list.ItemExists(FIOS_TYPE_DIR, name)) {
-				FiosItem &fios = file_list.emplace_back();
-				fios.type = FIOS_TYPE_DIR;
-				fios.mtime = 0;
-				fios.name = std::move(name);
-				fios.title = GetEncodedString(STR_SAVELOAD_DIRECTORY, fios.name + PATHSEP);
-			}
+			FiosItem &fios = file_list.emplace_back();
+			fios.type = FIOS_TYPE_DIR;
+			fios.mtime = 0;
+			fios.name = FS2OTTD(dir_entry.path().filename().native());
+			fios.title = GetEncodedString(STR_SAVELOAD_DIRECTORY, fios.name + PATHSEP);
 		}
 
-		/* Sort the subdirs always ascending by name. */
-		std::sort(file_list.begin() + sort_start, file_list.end(), FiosItemNameSorter);
+		/* Sort the subdirs always by name, ascending, remember user-sorting order */
+		SortingBits order = _savegame_sort_order;
+		_savegame_sort_order = SORT_BY_NAME | SORT_ASCENDING;
+		std::sort(file_list.begin() + sort_start, file_list.end());
+		_savegame_sort_order = order;
 	}
 
 	/* This is where to start sorting for the filenames */
@@ -378,13 +348,13 @@ static void FiosGetFileList(SaveLoadOperation fop, bool show_dirs, FiosGetTypeAn
 
 	/* Show files */
 	FiosFileScanner scanner(fop, callback_proc, file_list);
-	if (subdir == Subdirectory::None) {
+	if (subdir == NO_DIRECTORY) {
 		scanner.Scan({}, *_fios_path, false);
 	} else {
 		scanner.Scan({}, subdir, true, true);
 	}
 
-	std::sort(file_list.begin() + sort_start, file_list.end(), FiosItemSorter);
+	std::sort(file_list.begin() + sort_start, file_list.end());
 
 	/* Show drives */
 	FiosGetDrives(file_list);
@@ -428,10 +398,10 @@ std::tuple<FiosType, std::string> FiosGetSavegameListCallback(SaveLoadOperation 
 	 * .SV2 Transport Tycoon Deluxe (Patch) saved 2-player game */
 
 	if (StrEqualsIgnoreCase(ext, ".sav")) {
-		return { FIOS_TYPE_FILE, GetFileTitle(file, Subdirectory::Save) };
+		return { FIOS_TYPE_FILE, GetFileTitle(file, SAVE_DIR) };
 	}
 
-	if (fop == SaveLoadOperation::Load) {
+	if (fop == SLO_LOAD) {
 		if (StrEqualsIgnoreCase(ext, ".ss1") || StrEqualsIgnoreCase(ext, ".sv1") ||
 				StrEqualsIgnoreCase(ext, ".sv2")) {
 			return { FIOS_TYPE_OLDFILE, GetOldSaveGameName(file) };
@@ -452,11 +422,11 @@ void FiosGetSavegameList(SaveLoadOperation fop, bool show_dirs, FileList &file_l
 {
 	static std::optional<std::string> fios_save_path;
 
-	if (!fios_save_path) fios_save_path = FioFindDirectory(Subdirectory::Save);
+	if (!fios_save_path) fios_save_path = FioFindDirectory(SAVE_DIR);
 
 	_fios_path = &(*fios_save_path);
 
-	FiosGetFileList(fop, show_dirs, &FiosGetSavegameListCallback, Subdirectory::None, file_list);
+	FiosGetFileList(fop, show_dirs, &FiosGetSavegameListCallback, NO_DIRECTORY, file_list);
 }
 
 /**
@@ -475,11 +445,11 @@ std::tuple<FiosType, std::string> FiosGetScenarioListCallback(SaveLoadOperation 
 	 * .SV0 Transport Tycoon Deluxe (Patch) scenario
 	 * .SS0 Transport Tycoon Deluxe preset scenario */
 	if (StrEqualsIgnoreCase(ext, ".scn")) {
-		return { FIOS_TYPE_SCENARIO, GetFileTitle(file, Subdirectory::Scenario) };
+		return { FIOS_TYPE_SCENARIO, GetFileTitle(file, SCENARIO_DIR) };
 
 	}
 
-	if (fop == SaveLoadOperation::Load) {
+	if (fop == SLO_LOAD) {
 		if (StrEqualsIgnoreCase(ext, ".sv0") || StrEqualsIgnoreCase(ext, ".ss0")) {
 			return { FIOS_TYPE_OLD_SCENARIO, GetOldSaveGameName(file) };
 		}
@@ -500,12 +470,12 @@ void FiosGetScenarioList(SaveLoadOperation fop, bool show_dirs, FileList &file_l
 	static std::optional<std::string> fios_scn_path;
 
 	/* Copy the default path on first run or on 'New Game' */
-	if (!fios_scn_path) fios_scn_path = FioFindDirectory(Subdirectory::Scenario);
+	if (!fios_scn_path) fios_scn_path = FioFindDirectory(SCENARIO_DIR);
 
 	_fios_path = &(*fios_scn_path);
 
-	std::string base_path = FioFindDirectory(Subdirectory::Scenario);
-	Subdirectory subdir = (fop == SaveLoadOperation::Load && base_path == *_fios_path) ? Subdirectory::Scenario : Subdirectory::None;
+	std::string base_path = FioFindDirectory(SCENARIO_DIR);
+	Subdirectory subdir = (fop == SLO_LOAD && base_path == *_fios_path) ? SCENARIO_DIR : NO_DIRECTORY;
 	FiosGetFileList(fop, show_dirs, &FiosGetScenarioListCallback, subdir, file_list);
 }
 
@@ -526,8 +496,8 @@ std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation
 
 	if (type == FIOS_TYPE_INVALID) return { FIOS_TYPE_INVALID, {} };
 
-	TarFileList::iterator it = _tar_filelist[Subdirectory::Scenario].find(file);
-	if (it != _tar_filelist[Subdirectory::Scenario].end()) {
+	TarFileList::iterator it = _tar_filelist[SCENARIO_DIR].find(file);
+	if (it != _tar_filelist[SCENARIO_DIR].end()) {
 		/* If the file is in a tar and that tar is not in a heightmap
 		 * directory we are for sure not supposed to see it.
 		 * Examples of this are pngs part of documentation within
@@ -535,7 +505,7 @@ std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation
 		 */
 		bool match = false;
 		for (Searchpath sp : _valid_searchpaths) {
-			std::string buf = FioGetDirectory(sp, Subdirectory::Heightmap);
+			std::string buf = FioGetDirectory(sp, HEIGHTMAP_DIR);
 
 			if (it->second.tar_filename.starts_with(buf)) {
 				match = true;
@@ -546,7 +516,7 @@ std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation
 		if (!match) return { FIOS_TYPE_INVALID, {} };
 	}
 
-	return { type, GetFileTitle(file, Subdirectory::Heightmap) };
+	return { type, GetFileTitle(file, HEIGHTMAP_DIR) };
 }
 
 /**
@@ -559,12 +529,12 @@ void FiosGetHeightmapList(SaveLoadOperation fop, bool show_dirs, FileList &file_
 {
 	static std::optional<std::string> fios_hmap_path;
 
-	if (!fios_hmap_path) fios_hmap_path = FioFindDirectory(Subdirectory::Heightmap);
+	if (!fios_hmap_path) fios_hmap_path = FioFindDirectory(HEIGHTMAP_DIR);
 
 	_fios_path = &(*fios_hmap_path);
 
-	std::string base_path = FioFindDirectory(Subdirectory::Heightmap);
-	Subdirectory subdir = base_path == *_fios_path ? Subdirectory::Heightmap : Subdirectory::None;
+	std::string base_path = FioFindDirectory(HEIGHTMAP_DIR);
+	Subdirectory subdir = base_path == *_fios_path ? HEIGHTMAP_DIR : NO_DIRECTORY;
 	FiosGetFileList(fop, show_dirs, &FiosGetHeightmapListCallback, subdir, file_list);
 }
 
@@ -572,14 +542,13 @@ void FiosGetHeightmapList(SaveLoadOperation fop, bool show_dirs, FileList &file_
  * Callback for FiosGetTownDataList.
  * @param fop Purpose of collecting the list.
  * @param file Name of the file to check.
- * @param ext The file extension of the file to check.
  * @return a FIOS_TYPE_JSON type of the found file, FIOS_TYPE_INVALID if not a valid JSON file, and the title of the file (if any).
  */
 static std::tuple<FiosType, std::string> FiosGetTownDataListCallback(SaveLoadOperation fop, std::string_view file, std::string_view ext)
 {
-	if (fop == SaveLoadOperation::Load) {
+	if (fop == SLO_LOAD) {
 		if (StrEqualsIgnoreCase(ext, ".json")) {
-			return { FIOS_TYPE_JSON, GetFileTitle(file, Subdirectory::Save) };
+			return { FIOS_TYPE_JSON, GetFileTitle(file, SAVE_DIR) };
 		}
 	}
 
@@ -596,12 +565,12 @@ void FiosGetTownDataList(SaveLoadOperation fop, bool show_dirs, FileList &file_l
 {
 	static std::optional<std::string> fios_town_data_path;
 
-	if (!fios_town_data_path) fios_town_data_path = FioFindDirectory(Subdirectory::Heightmap);
+	if (!fios_town_data_path) fios_town_data_path = FioFindDirectory(HEIGHTMAP_DIR);
 
 	_fios_path = &(*fios_town_data_path);
 
-	std::string base_path = FioFindDirectory(Subdirectory::Heightmap);
-	Subdirectory subdir = base_path == *_fios_path ? Subdirectory::Heightmap : Subdirectory::None;
+	std::string base_path = FioFindDirectory(HEIGHTMAP_DIR);
+	Subdirectory subdir = base_path == *_fios_path ? HEIGHTMAP_DIR : NO_DIRECTORY;
 	FiosGetFileList(fop, show_dirs, &FiosGetTownDataListCallback, subdir, file_list);
 }
 
@@ -613,7 +582,7 @@ std::string_view FiosGetScreenshotDir()
 {
 	static std::optional<std::string> fios_screenshot_path;
 
-	if (!fios_screenshot_path) fios_screenshot_path = FioFindDirectory(Subdirectory::Screenshot);
+	if (!fios_screenshot_path) fios_screenshot_path = FioFindDirectory(SCREENSHOT_DIR);
 
 	return *fios_screenshot_path;
 }
@@ -647,13 +616,13 @@ public:
 	{
 		if (this->scanned && !rescan) return;
 
-		this->FileScanner::Scan(".id", Subdirectory::Scenario, true, true);
+		this->FileScanner::Scan(".id", SCENARIO_DIR, true, true);
 		this->scanned = true;
 	}
 
 	bool AddFile(const std::string &filename, size_t, const std::string &) override
 	{
-		auto f = FioFOpenFile(filename, "r", Subdirectory::Scenario);
+		auto f = FioFOpenFile(filename, "r", SCENARIO_DIR);
 		if (!f.has_value()) return false;
 
 		ScenarioIdentifier id;
@@ -668,7 +637,7 @@ public:
 		/* open the scenario file, but first get the name.
 		 * This is safe as we check on extension which
 		 * must always exist. */
-		f = FioFOpenFile(filename.substr(0, filename.rfind('.')), "rb", Subdirectory::Scenario, &size);
+		f = FioFOpenFile(filename.substr(0, filename.rfind('.')), "rb", SCENARIO_DIR, &size);
 		if (!f.has_value()) return false;
 
 		/* calculate md5sum */
@@ -732,18 +701,13 @@ void ScanScenarios()
 FiosNumberedSaveName::FiosNumberedSaveName(const std::string &prefix) : prefix(prefix), number(-1)
 {
 	static std::optional<std::string> _autosave_path;
-	if (!_autosave_path) _autosave_path = FioFindDirectory(Subdirectory::Autosave);
+	if (!_autosave_path) _autosave_path = FioFindDirectory(AUTOSAVE_DIR);
 
 	static std::string _prefix; ///< Static as the lambda needs access to it.
 
 	/* Callback for FiosFileScanner. */
 	static FiosGetTypeAndNameProc *const proc = [](SaveLoadOperation, std::string_view file, std::string_view ext) {
-		if (StrEqualsIgnoreCase(ext, ".sav") && file.starts_with(_prefix)) {
-			std::string_view digits = file.substr(_prefix.size(), file.size() - _prefix.size() - ext.size());
-			if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string_view::npos) {
-				return std::tuple(FIOS_TYPE_FILE, std::string{});
-			}
-		}
+		if (StrEqualsIgnoreCase(ext, ".sav") && file.starts_with(_prefix)) return std::tuple(FIOS_TYPE_FILE, std::string{});
 		return std::tuple(FIOS_TYPE_INVALID, std::string{});
 	};
 
@@ -752,13 +716,17 @@ FiosNumberedSaveName::FiosNumberedSaveName(const std::string &prefix) : prefix(p
 
 	/* Get the save list. */
 	FileList list;
-	FiosFileScanner scanner(SaveLoadOperation::Save, proc, list);
+	FiosFileScanner scanner(SLO_SAVE, proc, list);
 	scanner.Scan(".sav", *_autosave_path, false);
 
 	/* Find the number for the most recent save, if any. */
-	if (!list.empty()) {
-		auto elem = std::ranges::max_element(list, FiosItemModificationDateSorter);
-		std::string name = elem->title.GetDecodedString();
+	if (list.begin() != list.end()) {
+		SortingBits order = _savegame_sort_order;
+		_savegame_sort_order = SORT_BY_DATE | SORT_DESCENDING;
+		std::sort(list.begin(), list.end());
+		_savegame_sort_order = order;
+
+		std::string name = list.begin()->title.GetDecodedString();
 		std::from_chars(name.data() + this->prefix.size(), name.data() + name.size(), this->number);
 	}
 }

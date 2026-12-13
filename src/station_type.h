@@ -11,7 +11,7 @@
 #define STATION_TYPE_H
 
 #include "core/pool_type.hpp"
-#include "tilearea_orthogonal.h"
+#include "tilearea_type.h"
 
 using StationID = PoolID<uint16_t, struct StationIDTag, 64000, 0xFFFF>;
 static constexpr StationID NEW_STATION{0xFFFD};
@@ -27,16 +27,16 @@ struct Waypoint;
 
 /** Station types */
 enum class StationType : uint8_t {
-	Rail, ///< Railways/train station.
-	Airport, ///< Airports and heliports, excluding the ones on oil rigs.
-	Truck, ///< Road stop for trucks.
-	Bus, ///< Road stop for busses.
-	Oilrig, ///< Heliport on an oil rig.
-	Dock, ///< Ship port.
-	Buoy, ///< Waypoint for ships.
-	RailWaypoint, ///< Waypoint for trains.
-	RoadWaypoint, ///< Waypoint for trucks and busses.
-	End, ///< End marker.
+	Rail,
+	Airport,
+	Truck,
+	Bus,
+	Oilrig,
+	Dock,
+	Buoy,
+	RailWaypoint,
+	RoadWaypoint,
+	End,
 };
 
 /** Types of RoadStops */
@@ -55,33 +55,23 @@ enum class StationFacility : uint8_t {
 	Dock      = 4, ///< Station with a dock
 	Waypoint  = 7, ///< Station is a waypoint
 };
-
-/** Bitset of \c StationFacility elements. */
 using StationFacilities = EnumBitSet<StationFacility, uint8_t>;
 
 /** Fake 'facility' to allow toggling display of recently-removed station signs. */
 static constexpr StationFacility STATION_FACILITY_GHOST{6};
 
 /** The vehicles that may have visited a station */
-enum class StationVehicleType : uint8_t {
-	Train = 1, ///< Station has seen a train
-	Bus = 2, ///< Station has seen a bus
-	Truck = 3, ///< Station has seen a truck
-	Aircraft = 4, ///< Station has seen an aircraft
-	Ship = 5, ///< Station has seen a ship
+enum StationHadVehicleOfType : uint8_t {
+	HVOT_NONE     = 0,      ///< Station has seen no vehicles
+	HVOT_TRAIN    = 1 << 1, ///< Station has seen a train
+	HVOT_BUS      = 1 << 2, ///< Station has seen a bus
+	HVOT_TRUCK    = 1 << 3, ///< Station has seen a truck
+	HVOT_AIRCRAFT = 1 << 4, ///< Station has seen an aircraft
+	HVOT_SHIP     = 1 << 5, ///< Station has seen a ship
 
-	Waypoint = 6, ///< Station is a waypoint (Save load conversion and NewGRF only!)
+	HVOT_WAYPOINT = 1 << 6, ///< Station is a waypoint (NewGRF only!)
 };
-
-/** Bitset of \c StationVehicleType elements. */
-using StationVehicleTypes = EnumBitSet<StationVehicleType, uint8_t>;
-
-/** Scope of station/roadstop animation or randomisation trigger. */
-enum class TriggerArea : uint8_t {
-	Tile, ///< Trigger an individual tile.
-	Platform, ///< Trigger a single platform.
-	Whole, ///< Trigger the entire station.
-};
+DECLARE_ENUM_AS_BIT_SET(StationHadVehicleOfType)
 
 /** Randomisation triggers for stations and roadstops */
 enum class StationRandomTrigger : uint8_t {
@@ -91,10 +81,7 @@ enum class StationRandomTrigger : uint8_t {
 	VehicleDeparts, ///< Trigger platform when train leaves.
 	VehicleLoads, ///< Trigger platform when train loads/unloads.
 	PathReservation, ///< Trigger platform when train reserves path.
-	End, ///< End marker.
 };
-
-/** Bitset of \c StationRandomTrigger elements. */
 using StationRandomTriggers = EnumBitSet<StationRandomTrigger, uint8_t>;
 
 /** Animation triggers for stations and roadstops. */
@@ -108,10 +95,8 @@ enum class StationAnimationTrigger : uint8_t {
 	AcceptanceTick, ///< Trigger station every 250 ticks.
 	TileLoop, ///< Trigger in the periodic tile loop.
 	PathReservation, ///< Trigger platform when train reserves path.
-	End, ///< End marker.
+	End
 };
-
-/** Bitset of \c StationAnimationTrigger elements. */
 using StationAnimationTriggers = EnumBitSet<StationAnimationTrigger, uint16_t>;
 
 /** Animation triggers for airport tiles */
@@ -123,8 +108,6 @@ enum class AirportAnimationTrigger : uint8_t {
 	AcceptanceTick, ///< Triggered every 250 ticks (for all tiles at the same time).
 	AirplaneTouchdown, ///< Triggered when an airplane (not a helicopter) touches down at the airport (for single tile).
 };
-
-/** Bitset of \c AirportAnimationTrigger elements. */
 using AirportAnimationTriggers = EnumBitSet<AirportAnimationTrigger, uint8_t>;
 
 /* The different catchment area sizes. */

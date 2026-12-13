@@ -10,7 +10,6 @@
 #ifndef GROUP_H
 #define GROUP_H
 
-#include "autoreplace_type.h"
 #include "group_type.h"
 #include "core/flatset_type.hpp"
 #include "core/pool_type.hpp"
@@ -64,25 +63,20 @@ struct GroupStatistics {
 	static void UpdateAutoreplace(CompanyID company);
 };
 
-/** Configuration flags for a group. */
 enum class GroupFlag : uint8_t {
 	ReplaceProtection = 0, ///< If set, the global autoreplace has no effect on the group
 	ReplaceWagonRemoval = 1, ///< If set, autoreplace will perform wagon removal on vehicles in this group.
 };
-
-/** Bitset of \c GroupFlag elements. */
 using GroupFlags = EnumBitSet<GroupFlag, uint8_t>;
 
 /** Group data. */
 struct Group : GroupPool::PoolItem<&_group_pool> {
 	std::string name{}; ///< Group Name
 	Owner owner = INVALID_OWNER; ///< Group Owner
-	VehicleType vehicle_type = VehicleType::Invalid; ///< Vehicle type of the group
+	VehicleType vehicle_type = VEH_INVALID; ///< Vehicle type of the group
 
 	GroupFlags flags{}; ///< Group flags
 	Livery livery{}; ///< Custom colour scheme for vehicles in this group
-	EngineRenewList engine_renew_list{}; ///< Engine renewals of this group.
-
 	GroupStatistics statistics{}; ///< NOSAVE: Statistics and caches on the vehicles in the group.
 
 	FlatSet<GroupID> children; ///< NOSAVE: child groups belonging to this group.
@@ -91,14 +85,8 @@ struct Group : GroupPool::PoolItem<&_group_pool> {
 	GroupID parent = GroupID::Invalid(); ///< Parent group
 	uint16_t number = 0; ///< Per-company group number.
 
-	/**
-	 * Create this group.
-	 * @param index Group index.
-	 * @param owner Owner of the group.
-	 * @param vehicle_type Vehicle type of the group.
-	 */
-	Group(GroupID index, CompanyID owner = INVALID_OWNER, VehicleType vehicle_type = VehicleType::Invalid) :
-		GroupPool::PoolItem<&_group_pool>(index), owner(owner), vehicle_type(vehicle_type) {}
+	Group() {}
+	Group(CompanyID owner, VehicleType vehicle_type) : owner(owner), vehicle_type(vehicle_type) {}
 };
 
 

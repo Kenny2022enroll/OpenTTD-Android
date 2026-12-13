@@ -13,16 +13,10 @@
 #include "../newgrf_commons.h"
 #include "saveload.h"
 
-/** Chunk handler for data of the OverrideManagerBase. */
 struct NewGRFMappingChunkHandler : ChunkHandler {
-	OverrideManagerBase &mapping; ///< The override manager to save/load.
+	OverrideManagerBase &mapping;
 
-	/**
-	 * Create the handler.
-	 * @param id The identifier of the chunk
-	 * @param mapping The override manager to save/load.
-	 */
-	NewGRFMappingChunkHandler(ChunkId id, OverrideManagerBase &mapping) : ChunkHandler(id, ChunkType::Table), mapping(mapping) {}
+	NewGRFMappingChunkHandler(uint32_t id, OverrideManagerBase &mapping) : ChunkHandler(id, CH_TABLE), mapping(mapping) {}
 	void Save() const override;
 	void Load() const override;
 };

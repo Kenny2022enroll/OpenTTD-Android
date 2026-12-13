@@ -5,10 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file udp.cpp Basic functions to receive and send UDP packets. */
+/**
+ * @file core/udp.cpp Basic functions to receive and send UDP packets.
+ */
 
 #include "../../stdafx.h"
+#include "../../timer/timer_game_calendar.h"
 #include "../../debug.h"
+#include "network_game_info.h"
 #include "udp.h"
 
 #include "../../safeguards.h"
@@ -85,18 +89,18 @@ void NetworkUDPSocketHandler::SendPacket(Packet &p, NetworkAddress &recv, bool a
 			/* Enable broadcast */
 			unsigned long val = 1;
 			if (setsockopt(s.first, SOL_SOCKET, SO_BROADCAST, (char *) &val, sizeof(val)) < 0) {
-				Debug(Facility::Net, Severity::Error, "Setting broadcast mode failed: {}", NetworkError::GetLast().AsString());
+				Debug(net, 1, "Setting broadcast mode failed: {}", NetworkError::GetLast().AsString());
 			}
 		}
 
 		/* Send the buffer */
-		std::ptrdiff_t res = p.TransferOut([&](std::span<const uint8_t> buffer) {
+		ssize_t res = p.TransferOut([&](std::span<const uint8_t> buffer) {
 			return sendto(s.first, reinterpret_cast<const char *>(buffer.data()), static_cast<int>(buffer.size()), 0, reinterpret_cast<const struct sockaddr *>(send.GetAddress()), send.GetAddressLength());
 		});
-		Debug(Facility::Net, Severity::Trace1, "sendto({})", send.GetAddressAsString());
+		Debug(net, 7, "sendto({})", send.GetAddressAsString());
 
 		/* Check for any errors, but ignore it otherwise */
-		if (res == -1) Debug(Facility::Net, Severity::Error, "sendto({}) failed: {}", send.GetAddressAsString(), NetworkError::GetLast().AsString());
+		if (res == -1) Debug(net, 1, "sendto({}) failed: {}", send.GetAddressAsString(), NetworkError::GetLast().AsString());
 
 		if (!all) break;
 	}
@@ -117,7 +121,7 @@ void NetworkUDPSocketHandler::ReceivePackets()
 
 			/* Try to receive anything */
 			SetNonBlocking(s.first); // Some OSes seem to lose the non-blocking status of the socket
-			std::ptrdiff_t nbytes = p.TransferIn([&](std::span<uint8_t> buffer) {
+			ssize_t nbytes = p.TransferIn([&](std::span<uint8_t> buffer) {
 				return recvfrom(s.first, reinterpret_cast<char *>(buffer.data()), static_cast<int>(buffer.size()), 0, reinterpret_cast<struct sockaddr *>(&client_addr), &client_len);
 			});
 
@@ -133,11 +137,11 @@ void NetworkUDPSocketHandler::ReceivePackets()
 			/* If the size does not match the packet must be corrupted.
 			 * Otherwise it will be marked as corrupted later on. */
 			if (!p.ParsePacketSize() || static_cast<size_t>(nbytes) != p.Size()) {
-				Debug(Facility::Net, Severity::Error, "Received a packet with mismatching size from {}", address.GetAddressAsString());
+				Debug(net, 1, "Received a packet with mismatching size from {}", address.GetAddressAsString());
 				continue;
 			}
 			if (!p.PrepareToRead()) {
-				Debug(Facility::Net, Severity::Error, "Invalid packet received (too small / decryption error)");
+				Debug(net, 1, "Invalid packet received (too small / decryption error)");
 				continue;
 			}
 
@@ -154,17 +158,23 @@ void NetworkUDPSocketHandler::ReceivePackets()
  */
 void NetworkUDPSocketHandler::HandleUDPPacket(Packet &p, NetworkAddress &client_addr)
 {
+	PacketUDPType type;
+
 	/* New packet == new client, which has not quit yet */
 	this->Reopen();
 
-	PacketUDPType type = static_cast<PacketUDPType>(p.Recv_uint8());
+	type = (PacketUDPType)p.Recv_uint8();
 
-	switch (type) {
-		case PacketUDPType::ClientFindServer: this->ReceiveClientFindServer(p, client_addr); break;
-		case PacketUDPType::ServerResponse: this->ReceiveServerResponse(p, client_addr); break;
+	switch (this->HasClientQuit() ? PACKET_UDP_END : type) {
+		case PACKET_UDP_CLIENT_FIND_SERVER:   this->Receive_CLIENT_FIND_SERVER(p, client_addr);   break;
+		case PACKET_UDP_SERVER_RESPONSE:      this->Receive_SERVER_RESPONSE(p, client_addr);      break;
 
 		default:
-			Debug(Facility::Net, Severity::Critical, "[udp] Received invalid packet type {} from {}", type, client_addr.GetAddressAsString());
+			if (this->HasClientQuit()) {
+				Debug(net, 0, "[udp] Received invalid packet type {} from {}", type, client_addr.GetAddressAsString());
+			} else {
+				Debug(net, 0, "[udp] Received illegal packet from {}", client_addr.GetAddressAsString());
+			}
 			break;
 	}
 }
@@ -176,8 +186,8 @@ void NetworkUDPSocketHandler::HandleUDPPacket(Packet &p, NetworkAddress &client_
  */
 void NetworkUDPSocketHandler::ReceiveInvalidPacket(PacketUDPType type, NetworkAddress &client_addr)
 {
-	Debug(Facility::Net, Severity::Critical, "[udp] Received packet type {} on wrong port from {}", type, client_addr.GetAddressAsString());
+	Debug(net, 0, "[udp] Received packet type {} on wrong port from {}", type, client_addr.GetAddressAsString());
 }
 
-void NetworkUDPSocketHandler::ReceiveClientFindServer(Packet &, NetworkAddress &client_addr) { this->ReceiveInvalidPacket(PacketUDPType::ClientFindServer, client_addr); }
-void NetworkUDPSocketHandler::ReceiveServerResponse(Packet &, NetworkAddress &client_addr) { this->ReceiveInvalidPacket(PacketUDPType::ServerResponse, client_addr); }
+void NetworkUDPSocketHandler::Receive_CLIENT_FIND_SERVER(Packet &, NetworkAddress &client_addr) { this->ReceiveInvalidPacket(PACKET_UDP_CLIENT_FIND_SERVER, client_addr); }
+void NetworkUDPSocketHandler::Receive_SERVER_RESPONSE(Packet &, NetworkAddress &client_addr) { this->ReceiveInvalidPacket(PACKET_UDP_SERVER_RESPONSE, client_addr); }

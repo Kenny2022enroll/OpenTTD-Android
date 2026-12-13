@@ -13,24 +13,23 @@
 #include "core/math_func.hpp"
 #include "framerate_type.h"
 #include "mixer.h"
+#include "settings_type.h"
 
 #include "safeguards.h"
 
 struct MixerChannel {
-	/** Pointer to allocated buffer memory. */
+	/* pointer to allocated buffer memory */
 	std::shared_ptr<std::vector<std::byte>> memory;
 
-	/** Current position in memory. */
+	/* current position in memory */
 	uint32_t pos;
 	uint32_t frac_pos;
 	uint32_t frac_speed;
 	uint32_t samples_left;
 
-	/** @{
-	 * Mixing volume. */
+	/* Mixing volume */
 	int volume_left;
 	int volume_right;
-	/** @} */
 
 	bool is16bit;
 };
@@ -124,7 +123,7 @@ void MxCloseAllChannels()
 
 void MxMixSamples(void *buffer, uint samples)
 {
-	PerformanceMeasurer framerate(PerformanceElement::Sound);
+	PerformanceMeasurer framerate(PFE_SOUND);
 	static uint last_samples = 0;
 	if (samples != last_samples) {
 		framerate.SetExpectedRate((double)_play_rate / samples);
@@ -240,21 +239,13 @@ uint32_t MxSetMusicSource(MxStreamCallback music_callback)
 }
 
 
-void MxInitialize(uint rate)
+bool MxInitialize(uint rate)
 {
 	std::lock_guard<std::mutex> lock{ _music_stream_mutex };
 	_play_rate = rate;
 	_max_size  = UINT_MAX / _play_rate;
 	_music_stream = nullptr; /* rate may have changed, any music source is now invalid */
-}
-
-/**
- * Get the current mixer sampling rate.
- * @return Current sampling rate.
- */
-uint32_t MxGetRate()
-{
-	return _play_rate;
+	return true;
 }
 
 void SetEffectVolume(uint8_t volume)

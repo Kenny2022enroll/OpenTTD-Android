@@ -19,12 +19,13 @@
 
 #ifdef WITH_FONTCONFIG
 FT_Error GetFontByFaceName(std::string_view font_name, FT_Face *face);
-bool FontConfigFindFallbackFont(const std::string &language_isocode, MissingGlyphSearcher *callback);
-#endif
+
+bool FontConfigFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
+#endif /* WITH_FONTCONFIG */
 
 #if defined(__ANDROID__)
-bool AndroidFindFallbackFont(const std::string &language_isocode, MissingGlyphSearcher *callback);
-#endif
+bool AndroidFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
+#endif /* __ANDROID__ */
 
 #endif /* WITH_FREETYPE && (WITH_FONTCONFIG || __ANDROID__) */
 

@@ -20,7 +20,9 @@ class LinkGraphJob;
  */
 class ComponentHandler {
 public:
-	/** Ensure the destructor of the sub classes are called as well. */
+	/**
+	 * Destroy the handler. Must be given due to virtual Run.
+	 */
 	virtual ~ComponentHandler() = default;
 
 	/**

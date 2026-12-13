@@ -23,12 +23,12 @@ struct CYapfNodeKeyExitDir {
 	{
 		this->tile = tile;
 		this->td = td;
-		this->exitdir = (this->td == Trackdir::Invalid) ? DiagDirection::Invalid : TrackdirToExitdir(this->td);
+		this->exitdir = (this->td == INVALID_TRACKDIR) ? INVALID_DIAGDIR : TrackdirToExitdir(this->td);
 	}
 
 	inline int CalcHash() const
 	{
-		return to_underlying(this->exitdir) | (this->tile.base() << 2);
+		return this->exitdir | (this->tile.base() << 2);
 	}
 
 	inline bool operator==(const CYapfNodeKeyExitDir &other) const
@@ -47,7 +47,7 @@ struct CYapfNodeKeyExitDir {
 struct CYapfNodeKeyTrackDir : public CYapfNodeKeyExitDir {
 	inline int CalcHash() const
 	{
-		return to_underlying(this->td) | (this->tile.base() << 4);
+		return this->td | (this->tile.base() << 4);
 	}
 
 	inline bool operator==(const CYapfNodeKeyTrackDir &other) const
@@ -119,14 +119,9 @@ struct CYapfNodeT {
 		return this->is_choice;
 	}
 
-	/**
-	 * Compare with another instance of this class.
-	 * @param other The other instance.
-	 * @return The std::strong_ordering of the comparison.
-	 */
-	inline auto operator<=>(const CYapfNodeT &other) const noexcept
+	inline bool operator<(const Node &other) const
 	{
-		return this->estimate <=> other.estimate;
+		return this->estimate < other.estimate;
 	}
 
 	void Dump(DumpTarget &dmp) const

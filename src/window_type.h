@@ -5,13 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file window_type.h Types related to windows. */
+/** @file window_type.h Types related to windows */
 
 #ifndef WINDOW_TYPE_H
 #define WINDOW_TYPE_H
 
 #include "core/convertible_through_base.hpp"
-#include "core/enum_type.hpp"
 
 /**
  * Widget ID.
@@ -23,736 +22,720 @@ using WidgetID = int;
 /** An invalid widget index. */
 static constexpr WidgetID INVALID_WIDGET = -1;
 
-/** Window numbers for GameOptions windows. */
-enum class GameOptionsWindowNumber : uint8_t {
-	AI, ///< AI settings.
-	GS, ///< GS settings.
-	About, ///< About window.
-	NewGRFState, ///< NewGRF settings.
-	GameOptions, ///< Game options.
-};
+/** %Window numbers. */
+enum WindowNumberEnum : uint8_t {
+	WN_GAME_OPTIONS_AI = 0,          ///< AI settings.
+	WN_GAME_OPTIONS_GS,              ///< GS settings.
+	WN_GAME_OPTIONS_ABOUT,           ///< About window.
+	WN_GAME_OPTIONS_NEWGRF_STATE,    ///< NewGRF settings.
+	WN_GAME_OPTIONS_GAME_OPTIONS,    ///< Game options.
+	WN_GAME_OPTIONS_GAME_SETTINGS,   ///< Game settings.
 
-/** Window numbers for QueryString windows. */
-enum class QueryStringWindowNumber : uint8_t {
-	Default, ///< Query string.
-	Sign, ///< Query string for signs.
-};
+	WN_QUERY_STRING = 0,  ///< Query string.
+	WN_QUERY_STRING_SIGN, ///< Query string for signs.
 
-/** Window numbers for PopupQuery windows. */
-enum class ConfirmPopupQueryWindowNumber : uint8_t {
-	Default, ///< Query popup confirm.
-	Bootstrap, ///< Query popup confirm for bootstrap.
-};
+	WN_CONFIRM_POPUP_QUERY = 0,       ///< Query popup confirm.
+	WN_CONFIRM_POPUP_QUERY_BOOTSTRAP, ///< Query popup confirm for bootstrap.
 
-/** Window numbers for network windows. */
-enum class NetworkWindowNumber : uint8_t {
-	Game, ///< Network game window.
-	ContentList, ///< Network content list.
-	StartServer, ///< Network start server.
-};
+	WN_NETWORK_WINDOW_GAME = 0,     ///< Network game window.
+	WN_NETWORK_WINDOW_CONTENT_LIST, ///< Network content list.
+	WN_NETWORK_WINDOW_START,        ///< Network start server.
 
-/** Window number for network status windows. */
-enum class NetworkStatusWindowNumber : uint8_t {
-	Join, ///< Network join status.
-	ContentDownload, ///< Network content download status.
+	WN_NETWORK_STATUS_WINDOW_JOIN = 0,         ///< Network join status.
+	WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD, ///< Network content download status.
 };
 
 /** %Window classes. */
-enum class WindowClass : uint16_t {
-	None, ///< No window, redirects to WindowClass::MainWindow.
+enum WindowClass : uint16_t {
+	WC_NONE, ///< No window, redirects to WC_MAIN_WINDOW.
 
 	/**
 	 * Main window; %Window numbers:
 	 *   - 0 = #MainWidgets
 	 */
-	MainWindow = WindowClass::None,
+	WC_MAIN_WINDOW = WC_NONE,
 
 	/**
 	 * Main toolbar (the long bar at the top); %Window numbers:
 	 *   - 0 = #ToolbarNormalWidgets
 	 *   - 0 = #ToolbarEditorWidgets
 	 */
-	MainToolbar,
+	WC_MAIN_TOOLBAR,
 
 	/**
 	 * Statusbar (at the bottom of your screen); %Window numbers:
 	 *   - 0 = #StatusbarWidgets
 	 */
-	Statusbar,
+	WC_STATUS_BAR,
 
 	/**
 	 * Build toolbar; %Window numbers:
-	 *   - #TransportType::Rail = #RailToolbarWidgets
-	 *   - #TransportType::Air = #AirportToolbarWidgets
-	 *   - #TransportType::Water = #DockToolbarWidgets
-	 *   - #TransportType::Road = #RoadToolbarWidgets
+	 *   - #TRANSPORT_RAIL = #RailToolbarWidgets
+	 *   - #TRANSPORT_AIR = #AirportToolbarWidgets
+	 *   - #TRANSPORT_WATER = #DockToolbarWidgets
+	 *   - #TRANSPORT_ROAD = #RoadToolbarWidgets
 	 */
-	BuildToolbar,
+	WC_BUILD_TOOLBAR,
 
 	/**
 	 * Scenario build toolbar; %Window numbers:
-	 *   - #TransportType::Water = #DockToolbarWidgets
-	 *   - #TransportType::Road = #RoadToolbarWidgets
+	 *   - #TRANSPORT_WATER = #DockToolbarWidgets
+	 *   - #TRANSPORT_ROAD = #RoadToolbarWidgets
 	 */
-	ScenarioBuildToolbar,
+	WC_SCEN_BUILD_TOOLBAR,
 
 	/**
 	 * Build trees toolbar; %Window numbers:
 	 *   - 0 = #BuildTreesWidgets
 	 */
-	BuildTrees,
+	WC_BUILD_TREES,
 
 	/**
 	 * Transparency toolbar; %Window numbers:
 	 *   - 0 = #TransparencyToolbarWidgets
 	 */
-	TransparencyToolbar,
+	WC_TRANSPARENCY_TOOLBAR,
 
 	/**
 	 * Build signal toolbar; %Window numbers:
-	 *   - #TransportType::Rail = #BuildSignalWidgets
+	 *   - #TRANSPORT_RAIL = #BuildSignalWidgets
 	 */
-	BuildSignal,
+	WC_BUILD_SIGNAL,
 
 	/**
 	 * Small map; %Window numbers:
 	 *   - 0 = #SmallMapWidgets
 	 */
-	SmallMap,
+	WC_SMALLMAP,
 
 	/**
 	 * Error message; %Window numbers:
 	 *   - 0 = #ErrorMessageWidgets
 	 */
-	ErrorMessage,
+	WC_ERRMSG,
 
 	/**
 	 * Tooltip window; %Window numbers:
 	 *   - 0 = #ToolTipsWidgets
 	 */
-	ToolTips,
+	WC_TOOLTIPS,
 
 	/**
 	 * Query string window; %Window numbers:
-	 *   - #QueryStringWindowNumber::Default = #QueryStringWidgets
-	 *   - #QueryStringWindowNumber::Sign = #QueryEditSignWidgets
+	 *   - #WN_QUERY_STRING = #QueryStringWidgets
+	 *   - #WN_QUERY_STRING_SIGN = #QueryEditSignWidgets
 	 */
-	QueryString,
+	WC_QUERY_STRING,
 
 	/**
 	 * Popup with confirm question; %Window numbers:
-	 *   - #ConfirmPopupQueryWindowNumber::Default = #QueryWidgets
-	 *   - #ConfirmPopupQueryWindowNumber::Bootstrap = #BootstrapAskForDownloadWidgets
+	 *   - #WN_CONFIRM_POPUP_QUERY = #QueryWidgets
+	 *   - #WN_CONFIRM_POPUP_QUERY_BOOTSTRAP = #BootstrapAskForDownloadWidgets
 	 */
-	ConfirmPopupQuery,
+	WC_CONFIRM_POPUP_QUERY,
 
 	/**
 	 * Popup with a set of buttons, designed to ask the user a question
 	 *  from a GameScript. %Window numbers:
 	 *   - uniqueid = #GoalQuestionWidgets
 	 */
-	GoalQuestion,
+	WC_GOAL_QUESTION,
 
 
 	/**
 	 * Saveload window; %Window numbers:
 	 *   - 0 = #SaveLoadWidgets
 	 */
-	SaveLoad,
+	WC_SAVELOAD,
 
 	/**
 	 * Land info window; %Window numbers:
 	 *   - 0 = #LandInfoWidgets
 	 */
-	LandInfo,
+	WC_LAND_INFO,
 
 	/**
 	 * Drop down menu; %Window numbers:
 	 *   - 0 = #DropdownMenuWidgets
 	 */
-	DropdownMenu,
+	WC_DROPDOWN_MENU,
 
 	/**
 	 * On Screen Keyboard; %Window numbers:
 	 *   - 0 = #OnScreenKeyboardWidgets
 	 */
-	OnScreenKeyboard,
+	WC_OSK,
 
 	/**
 	 * Set date; %Window numbers:
 	 *   - #VehicleID = #SetDateWidgets
 	 */
-	SetDate,
+	WC_SET_DATE,
 
 
 	/**
 	 * Script settings; %Window numbers:
 	 *   - 0 = #ScriptSettingsWidgets
 	 */
-	ScriptSettings,
+	WC_SCRIPT_SETTINGS,
 
 	/**
 	 * NewGRF parameters; %Window numbers:
 	 *   - 0 = #NewGRFParametersWidgets
 	 */
-	NewGRFParameters,
+	WC_GRF_PARAMETERS,
 
 	/**
 	 * textfile; %Window numbers:
 	 *   - 0 = #TextfileWidgets
 	 */
-	Textfile,
+	WC_TEXTFILE,
 
 
 	/**
 	 * Town authority; %Window numbers:
 	 *   - #TownID = #TownAuthorityWidgets
 	 */
-	TownAuthority,
+	WC_TOWN_AUTHORITY,
 
 	/**
 	 * Vehicle details; %Window numbers:
 	 *   - #VehicleID = #VehicleDetailsWidgets
 	 */
-	VehicleDetails,
+	WC_VEHICLE_DETAILS,
 
 	/**
 	 * Vehicle refit; %Window numbers:
 	 *   - #VehicleID = #VehicleRefitWidgets
 	 */
-	VehicleRefit,
+	WC_VEHICLE_REFIT,
 
 	/**
 	 * Vehicle orders; %Window numbers:
 	 *   - #VehicleID = #OrderWidgets
 	 */
-	VehicleOrders,
+	WC_VEHICLE_ORDERS,
 
 	/**
 	 * Replace vehicle window; %Window numbers:
 	 *   - #VehicleType = #ReplaceVehicleWidgets
 	 */
-	ReplaceVehicle,
+	WC_REPLACE_VEHICLE,
 
 	/**
 	 * Vehicle timetable; %Window numbers:
 	 *   - #VehicleID = #VehicleTimetableWidgets
 	 */
-	VehicleTimetable,
+	WC_VEHICLE_TIMETABLE,
 
 	/**
 	 * Company colour selection; %Window numbers:
 	 *   - #CompanyID = #SelectCompanyLiveryWidgets
 	 */
-	CompanyLivery,
+	WC_COMPANY_COLOUR,
 
 	/**
 	 * Alter company face window; %Window numbers:
 	 *   - #CompanyID = #SelectCompanyManagerFaceWidgets
 	 */
-	CompanyManagerFace,
+	WC_COMPANY_MANAGER_FACE,
 
 	/**
 	 * Select station (when joining stations); %Window numbers:
 	 *   - 0 = #JoinStationWidgets
 	 */
-	JoinStation,
+	WC_SELECT_STATION,
 
 	/**
 	 * News window; %Window numbers:
 	 *   - 0 = #NewsWidgets
 	 */
-	News,
+	WC_NEWS_WINDOW,
 
 	/**
 	 * Town directory; %Window numbers:
 	 *   - 0 = #TownDirectoryWidgets
 	 */
-	TownDirectory,
+	WC_TOWN_DIRECTORY,
 
 	/**
 	 * Subsidies list; %Window numbers:
 	 *   - 0 = #SubsidyListWidgets
 	 */
-	SubsidyList,
+	WC_SUBSIDIES_LIST,
 
 	/**
 	 * Industry directory; %Window numbers:
 	 *   - 0 = #IndustryDirectoryWidgets
 	 */
-	IndustryDirectory,
+	WC_INDUSTRY_DIRECTORY,
 
 	/**
 	 * News history list; %Window numbers:
 	 *   - 0 = #MessageHistoryWidgets
 	 */
-	MessageHistory,
+	WC_MESSAGE_HISTORY,
 
 	/**
 	 * Sign list; %Window numbers:
 	 *   - 0 = #SignListWidgets
 	 */
-	SignList,
+	WC_SIGN_LIST,
 
 	/**
 	 * Scripts list; %Window numbers:
 	 *   - 0 = #ScriptListWidgets
 	 */
-	ScriptList,
+	WC_SCRIPT_LIST,
 
 	/**
 	 * Goals list; %Window numbers:
 	 *   - 0 ; #GoalListWidgets
 	 */
-	GoalList,
+	WC_GOALS_LIST,
 
 	/**
 	 * Story book; %Window numbers:
 	 *   - CompanyID = #StoryBookWidgets
 	 */
-	StoryBook,
+	WC_STORY_BOOK,
 
 	/**
 	 * Station list; %Window numbers:
 	 *   - #CompanyID = #StationListWidgets
 	 */
-	StationList,
+	WC_STATION_LIST,
 
 	/**
 	 * Trains list; %Window numbers:
 	 *   - Packed value = #GroupListWidgets / #VehicleListWidgets
 	 */
-	TrainList,
+	WC_TRAINS_LIST,
 
 	/**
 	 * Road vehicle list; %Window numbers:
 	 *   - Packed value = #GroupListWidgets / #VehicleListWidgets
 	 */
-	RoadVehicleList,
+	WC_ROADVEH_LIST,
 
 	/**
 	 * Ships list; %Window numbers:
 	 *   - Packed value = #GroupListWidgets / #VehicleListWidgets
 	 */
-	ShipList,
+	WC_SHIPS_LIST,
 
 	/**
 	 * Aircraft list; %Window numbers:
 	 *   - Packed value = #GroupListWidgets / #VehicleListWidgets
 	 */
-	AircraftList,
+	WC_AIRCRAFT_LIST,
 
 
 	/**
 	 * Town view; %Window numbers:
 	 *   - #TownID = #TownViewWidgets
 	 */
-	TownView,
+	WC_TOWN_VIEW,
 
 	/**
 	 * Vehicle view; %Window numbers:
 	 *   - #VehicleID = #VehicleViewWidgets
 	 */
-	VehicleView,
+	WC_VEHICLE_VIEW,
 
 	/**
 	 * Station view; %Window numbers:
 	 *   - #StationID = #StationViewWidgets
 	 */
-	StationView,
+	WC_STATION_VIEW,
 
 	/**
 	 * Depot view; %Window numbers:
 	 *   - #TileIndex = #DepotWidgets
 	 */
-	VehicleDepot,
+	WC_VEHICLE_DEPOT,
 
 	/**
 	 * Waypoint view; %Window numbers:
 	 *   - #WaypointID = #WaypointWidgets
 	 */
-	WaypointView,
+	WC_WAYPOINT_VIEW,
 
 	/**
 	 * Industry view; %Window numbers:
 	 *   - #IndustryID = #IndustryViewWidgets
 	 */
-	IndustryView,
+	WC_INDUSTRY_VIEW,
 
 	/**
 	 * Company view; %Window numbers:
 	 *   - #CompanyID = #CompanyWidgets
 	 */
-	Company,
+	WC_COMPANY,
 
 
 	/**
 	 * Build object; %Window numbers:
 	 *   - 0 = #BuildObjectWidgets
 	 */
-	BuildObject,
+	WC_BUILD_OBJECT,
 
 	/**
 	 * Build house; %Window numbers:
 	 *   - 0 = #BuildHouseWidgets
 	 */
-	BuildHouse,
+	WC_BUILD_HOUSE,
 
 	/**
 	 * Build vehicle; %Window numbers:
 	 *   - #VehicleType = #BuildVehicleWidgets
 	 *   - #TileIndex = #BuildVehicleWidgets
 	 */
-	BuildVehicle,
+	WC_BUILD_VEHICLE,
 
 	/**
 	 * Build bridge; %Window numbers:
 	 *   - #TransportType = #BuildBridgeSelectionWidgets
 	 */
-	BuildBridge,
+	WC_BUILD_BRIDGE,
 
 	/**
 	 * Build station; %Window numbers:
-	 *   - #TransportType::Air = #AirportPickerWidgets
-	 *   - #TransportType::Water = #DockToolbarWidgets
-	 *   - #TransportType::Rail = #BuildRailStationWidgets
+	 *   - #TRANSPORT_AIR = #AirportPickerWidgets
+	 *   - #TRANSPORT_WATER = #DockToolbarWidgets
+	 *   - #TRANSPORT_RAIL = #BuildRailStationWidgets
 	 */
-	BuildStation,
+	WC_BUILD_STATION,
 
 	/**
 	 * Build bus station; %Window numbers:
-	 *   - #TransportType::Road = #BuildRoadStationWidgets
+	 *   - #TRANSPORT_ROAD = #BuildRoadStationWidgets
 	 */
-	BuildBusStation,
+	WC_BUS_STATION,
 
 	/**
 	 * Build truck station; %Window numbers:
-	 *   - #TransportType::Road = #BuildRoadStationWidgets
+	 *   - #TRANSPORT_ROAD = #BuildRoadStationWidgets
 	 */
-	BuildTruckStation,
+	WC_TRUCK_STATION,
 
 	/**
 	 * Build depot; %Window numbers:
-	 *   - #TransportType::Water = #BuildDockDepotWidgets
-	 *   - #TransportType::Rail = #BuildRailDepotWidgets
-	 *   - #TransportType::Road = #BuildRoadDepotWidgets
+	 *   - #TRANSPORT_WATER = #BuildDockDepotWidgets
+	 *   - #TRANSPORT_RAIL = #BuildRailDepotWidgets
+	 *   - #TRANSPORT_ROAD = #BuildRoadDepotWidgets
 	 */
-	BuildDepot,
+	WC_BUILD_DEPOT,
 
 	/**
 	 * Build waypoint; %Window numbers:
-	 *   - #TransportType::Rail = #BuildRailWaypointWidgets
+	 *   - #TRANSPORT_RAIL = #BuildRailWaypointWidgets
 	 */
-	BuildWaypoint,
+	WC_BUILD_WAYPOINT,
 
 	/**
 	 * Found a town; %Window numbers:
 	 *   - 0 = #TownFoundingWidgets
 	 */
-	FoundTown,
+	WC_FOUND_TOWN,
 
 	/**
 	 * Build industry; %Window numbers:
 	 *   - 0 = #DynamicPlaceIndustriesWidgets
 	 */
-	BuildIndustry,
+	WC_BUILD_INDUSTRY,
 
 
 	/**
 	 * Select game window; %Window numbers:
 	 *   - 0 = #SelectGameIntroWidgets
 	 */
-	SelectGame,
+	WC_SELECT_GAME,
 
 	/**
 	 * Landscape generation (in Scenario Editor); %Window numbers:
 	 *   - 0 = #TerraformToolbarWidgets
 	 *   - 0 = #EditorTerraformToolbarWidgets
 	 */
-	ScenarioGenerateLandscape,
+	WC_SCEN_LAND_GEN,
 
 	/**
 	 * Generate landscape (newgame); %Window numbers:
 	 *   - GLWM_SCENARIO = #CreateScenarioWidgets
 	 *   - #GenerateLandscapeWindowMode = #GenerateLandscapeWidgets
 	 */
-	GenerateLandscape,
+	WC_GENERATE_LANDSCAPE,
 
 	/**
 	 * Progress report of landscape generation; %Window numbers:
 	 *   - 0 = #GenerationProgressWidgets
 	 *   - 1 = #ScanProgressWidgets
 	 */
-	ModalProgress,
+	WC_MODAL_PROGRESS,
 
 
 	/**
 	 * Network window; %Window numbers:
-	 *   - #NetworkWindowNumber::Game = #NetworkGameWidgets
-	 *   - #NetworkWindowNumber::ContentList = #NetworkContentListWidgets
-	 *   - #NetworkWindowNumber::StartServer = #NetworkStartServerWidgets
+	 *   - #WN_NETWORK_WINDOW_GAME = #NetworkGameWidgets
+	 *   - #WN_NETWORK_WINDOW_CONTENT_LIST = #NetworkContentListWidgets
+	 *   - #WN_NETWORK_WINDOW_START = #NetworkStartServerWidgets
 	 */
-	Network,
+	WC_NETWORK_WINDOW,
 
 	/**
 	 * Client list; %Window numbers:
 	 *   - 0 = #ClientListWidgets
 	 */
-	NetworkClientList,
+	WC_CLIENT_LIST,
 
 	/**
 	 * Network status window; %Window numbers:
-	 *   - #NetworkStatusWindowNumber::Join = #NetworkJoinStatusWidgets
-	 *   - #NetworkStatusWindowNumber::ContentDownload = #NetworkContentDownloadStatusWidgets
+	 *   - #WN_NETWORK_STATUS_WINDOW_JOIN = #NetworkJoinStatusWidgets
+	 *   - #WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD = #NetworkContentDownloadStatusWidgets
 	 */
-	NetworkStatus,
+	WC_NETWORK_STATUS_WINDOW,
 
 	/**
 	 * Network ask relay window; %Window numbers:
 	 *   - 0 - #NetworkAskRelayWidgets
 	 */
-	NetworkAskRelay,
+	WC_NETWORK_ASK_RELAY,
 
 	/**
 	 * Network ask survey window; %Window numbers:
 	 *  - 0 - #NetworkAskSurveyWidgets
 	 */
-	NetworkAskSurvey,
+	WC_NETWORK_ASK_SURVEY,
 
 	/**
 	 * Chatbox; %Window numbers:
-	 *   - #NetworkChatDestinationType = #NetWorkChatWidgets
+	 *   - #DestType = #NetWorkChatWidgets
 	 */
-	NetworkChat,
+	WC_SEND_NETWORK_MSG,
 
 	/**
 	 * Industry cargoes chain; %Window numbers:
 	 *   - 0 = #IndustryCargoesWidgets
 	 */
-	IndustryCargoes,
+	WC_INDUSTRY_CARGOES,
 
 	/**
 	 * Legend for graphs; %Window numbers:
 	 *   - 0 = #GraphLegendWidgets
 	 */
-	GraphLegend,
+	WC_GRAPH_LEGEND,
 
 	/**
 	 * Finances of a company; %Window numbers:
 	 *   - #CompanyID = #CompanyWidgets
 	 */
-	Finances,
+	WC_FINANCES,
 
 	/**
 	 * Income graph; %Window numbers:
 	 *   - 0 = #CompanyValueWidgets
 	 */
-	IncomeGraph,
+	WC_INCOME_GRAPH,
 
 	/**
 	 * Operating profit graph; %Window numbers:
 	 *   - 0 = #CompanyValueWidgets
 	 */
-	OperatingProfitGraph,
+	WC_OPERATING_PROFIT,
 
 	/**
 	 * Delivered cargo graph; %Window numbers:
 	 *   - 0 = #CompanyValueWidgets
 	 */
-	DeliveredCargoGraph,
+	WC_DELIVERED_CARGO,
 
 	/**
 	 * Performance history graph; %Window numbers:
 	 *   - 0 = #PerformanceHistoryGraphWidgets
 	 */
-	PerformanceGraph,
+	WC_PERFORMANCE_HISTORY,
 
 	/**
 	 * Company value graph; %Window numbers:
 	 *   - 0 = #CompanyValueWidgets
 	 */
-	CompanyValueGraph,
+	WC_COMPANY_VALUE,
 
 	/**
 	 * Company league window; %Window numbers:
 	 *   - 0 = #CompanyLeagueWidgets
 	 */
-	CompanyLeague,
+	WC_COMPANY_LEAGUE,
 
 	/**
 	 * Payment rates graph; %Window numbers:
 	 *   - 0 = #CargoPaymentRatesWidgets
 	 */
-	CargoPaymentRatesGraph,
+	WC_PAYMENT_RATES,
 
 	/**
 	 * Performance detail window; %Window numbers:
 	 *   - 0 = #PerformanceRatingDetailsWidgets
 	 */
-	PerformanceDetail,
+	WC_PERFORMANCE_DETAIL,
 
 	/**
 	 * Industry production history graph; %Window numbers:
 	 *   - #IndustryID = #IndustryProductionGraphWidgets
 	 */
-	IndustryProductionGraph,
+	WC_INDUSTRY_PRODUCTION,
 
 	/**
 	 * Town cargo history graph; %Window numbers:
 	 *   - #TownID = #GraphWidgets
 	 */
-	TownCargoGraph,
-
-	/**
-	 * Station cargo history graph; %Window numbers:
-	 *   - #StationID = #GraphWidgets
-	 */
-	StationCargoGraph,
+	WC_TOWN_CARGO_GRAPH,
 
 	/**
 	 * Company infrastructure overview; %Window numbers:
 	 *   - #CompanyID = #CompanyInfrastructureWidgets
 	 */
-	CompanyInfrastructure,
+	WC_COMPANY_INFRASTRUCTURE,
 
 
 	/**
 	 * Buyout company (merger); %Window numbers:
 	 *   - #CompanyID = #BuyCompanyWidgets
 	 */
-	BuyCompany,
+	WC_BUY_COMPANY,
 
 	/**
 	 * Engine preview window; %Window numbers:
-	 *   - 0 = #EnginePreviewWidgets
+	 *   - #EngineID = #EnginePreviewWidgets
 	 */
-	EnginePreview,
+	WC_ENGINE_PREVIEW,
 
 
 	/**
 	 * Music window; %Window numbers:
 	 *   - 0 = #MusicWidgets
 	 */
-	Music,
+	WC_MUSIC_WINDOW,
 
 	/**
 	 * Music track selection; %Window numbers:
 	 *   - 0 = MusicTrackSelectionWidgets
 	 */
-	MusicTrackSelection,
+	WC_MUSIC_TRACK_SELECTION,
 
 	/**
 	 * Game options window; %Window numbers:
-	 *   - #GameOptionsWindowNumber::AI = #AIConfigWidgets
-	 *   - #GameOptionsWindowNumber::GS = #GSConfigWidgets
-	 *   - #GameOptionsWindowNumber::About = #AboutWidgets
-	 *   - #GameOptionsWindowNumber::NewGRFState = #NewGRFStateWidgets
-	 *   - #GameOptionsWindowNumber::GameOptions = #GameOptionsWidgets
+	 *   - #WN_GAME_OPTIONS_AI = #AIConfigWidgets
+	 *   - #WN_GAME_OPTIONS_GS = #GSConfigWidgets
+	 *   - #WN_GAME_OPTIONS_ABOUT = #AboutWidgets
+	 *   - #WN_GAME_OPTIONS_NEWGRF_STATE = #NewGRFStateWidgets
+	 *   - #WN_GAME_OPTIONS_GAME_OPTIONS = #GameOptionsWidgets
+	 *   - #WN_GAME_OPTIONS_GAME_SETTINGS = #GameSettingsWidgets
 	 */
-	GameOptions,
+	WC_GAME_OPTIONS,
 
 	/**
 	 * Custom currency; %Window numbers:
 	 *   - 0 = #CustomCurrencyWidgets
 	 */
-	CustomCurrenty,
+	WC_CUSTOM_CURRENCY,
 
 	/**
 	 * Cheat window; %Window numbers:
 	 *   - 0 = #CheatWidgets
 	 */
-	Cheat,
+	WC_CHEATS,
 
 	/**
 	 * Extra viewport; %Window numbers:
 	 *   - Ascending value = #ExtraViewportWidgets
 	 */
-	ExtraViewport,
+	WC_EXTRA_VIEWPORT,
 
 
 	/**
 	 * Console; %Window numbers:
 	 *   - 0 = #ConsoleWidgets
 	 */
-	Console,
+	WC_CONSOLE,
 
 	/**
 	 * Bootstrap; %Window numbers:
 	 *   - 0 = #BootstrapBackgroundWidgets
 	 */
-	Bootstrap,
+	WC_BOOTSTRAP,
 
 	/**
 	 * Highscore; %Window numbers:
 	 *   - 0 = #HighscoreWidgets
 	 */
-	Highscore,
+	WC_HIGHSCORE,
 
 	/**
 	 * Endscreen; %Window numbers:
 	 *   - 0 = #HighscoreWidgets
 	 */
-	Endscreen,
+	WC_ENDSCREEN,
 
 
 	/**
 	 * Script debug window; %Window numbers:
 	 *   - Ascending value = #ScriptDebugWidgets
 	 */
-	ScriptDebug,
+	WC_SCRIPT_DEBUG,
 
 	/**
 	 * NewGRF inspect (debug); %Window numbers:
 	 *   - Packed value = #NewGRFInspectWidgets
 	 */
-	NewGRFInspect,
+	WC_NEWGRF_INSPECT,
 
 	/**
 	 * Sprite aligner (debug); %Window numbers:
 	 *   - 0 = #SpriteAlignerWidgets
 	 */
-	SpriteAligner,
+	WC_SPRITE_ALIGNER,
 
 	/**
 	 * Linkgraph legend; %Window numbers:
 	 *   - 0 = #LinkGraphWidgets
 	 */
-	LinkGraphLegend,
+	WC_LINKGRAPH_LEGEND,
 
 	/**
 	 * Save preset; %Window numbers:
 	 *   - 0 = #SavePresetWidgets
 	 */
-	SavePreset,
+	WC_SAVE_PRESET,
 
 	/**
 	 * Framerate display; %Window numbers:
 	 *   - 0 = #FramerateDisplayWidgets
 	 */
-	FramerateDisplay,
+	WC_FRAMERATE_DISPLAY,
 
 	/**
 	 * Frame time graph; %Window numbers:
 	 *   - 0 = #FrametimeGraphWindowWidgets
 	 */
-	FrametimeGraph,
+	WC_FRAMETIME_GRAPH,
 
 	/**
 	 * Screenshot window; %Window numbers:
 	 *   - 0 = #ScreenshotWidgets
 	 */
-	Screenshot,
+	WC_SCREENSHOT,
 
-	/**
+	/*
 	 * Help and manuals window; %Window numbers:
 	 *   - 0 = #HelpWindowWidgets
 	 */
-	Help,
+	WC_HELPWIN,
 
-	Invalid = 0xFFFF, ///< Invalid window.
+	WC_INVALID = 0xFFFF, ///< Invalid window.
 };
 
-/** Data value for #Window::OnInvalidateData() of windows with class ::WindowClass::GameOptions. */
+/** Data value for #Window::OnInvalidateData() of windows with class #WC_GAME_OPTIONS. */
 enum GameOptionsInvalidationData : uint8_t {
 	GOID_DEFAULT = 0,
 	GOID_NEWGRF_RESCANNED,       ///< NewGRFs were just rescanned.
@@ -776,52 +759,27 @@ struct Window;
  */
 struct WindowNumber {
 private:
-	int32_t value = 0; ///< The identifier of the window.
+	int32_t value = 0;
 public:
-	/** Create a WindowNumber 0. */
 	WindowNumber() = default;
-
-	/**
-	 * Create a WindowNumber with the given value.
-	 * @param value The new window number.
-	 */
 	WindowNumber(int32_t value) : value(value) {}
-	/** @copydoc WindowNumber(int32_t) */
 	WindowNumber(ConvertibleThroughBase auto value) : value(value.base()) {}
-	/** @copydoc WindowNumber(int32_t) */
-	template <typename T> requires is_scoped_enum_v<T>
-	WindowNumber(T value) : value(to_underlying(value)) {}
 
-	/**
-	 * Automatically convert to int32_t.
-	 * @return The window number.
-	 */
-	constexpr operator int32_t() const { return value; }
+	/* Automatically convert to int32_t. */
+	operator int32_t() const { return value; }
 
-	/**
-	 * Automatically convert to any other type that might be requested.
-	 * @return The window number in the requested type.
-	 */
+	/* Automatically convert to any other type that might be requested. */
 	template <typename T> requires (std::is_enum_v<T> || std::is_class_v<T>)
-	constexpr operator T() const { return static_cast<T>(value); };
+	operator T() const { return static_cast<T>(value); };
 
-	/**
-	 * Compare the right hand side against our window number.
-	 * @param rhs The other value to compare to.
-	 * @return \c true iff the underlying window number matches the underlying value.
-	 */
 	constexpr bool operator==(const std::integral auto &rhs) const { return this->value == static_cast<int32_t>(rhs); }
-	/** @copydoc operator== */
 	constexpr bool operator==(const ConvertibleThroughBase auto &rhs) const { return this->value == static_cast<int32_t>(rhs.base()); }
-	/** @copydoc operator== */
-	template <typename T> requires is_scoped_enum_v<T>
-	constexpr bool operator==(const T &rhs) const { return this->value == static_cast<int32_t>(to_underlying(rhs)); }
 };
 
 /** State of handling an event. */
-enum class EventState : uint8_t {
-	Handled, ///< The passed event is handled.
-	NotHandled, ///< The passed event is not handled.
+enum EventState : uint8_t {
+	ES_HANDLED,     ///< The passed event is handled.
+	ES_NOT_HANDLED, ///< The passed event is not handled.
 };
 
 #endif /* WINDOW_TYPE_H */

@@ -14,18 +14,20 @@
 typedef uint16_t UnitID;
 
 /** Available types of transport */
-enum class TransportType : uint8_t {
+enum TransportType : uint8_t {
 	/* These constants are for now linked to the representation of bridges
 	 * and tunnels, so they can be used by GetTileTrackStatus_TunnelBridge.
 	 * In an ideal world, these constants would be used everywhere when
 	 * accessing tunnels and bridges. For now, you should just not change
 	 * the values for road and rail.
 	 */
-	Rail, ///< Transport by train
-	Road, ///< Transport by road vehicle
-	Water, ///< Transport over water
-	Air, ///< Transport through air
-	Invalid = 0xFF, ///< Sentinel for invalid transport types.
+	TRANSPORT_BEGIN = 0, ///< Begin of the iterator.
+	TRANSPORT_RAIL = TRANSPORT_BEGIN, ///< Transport by train
+	TRANSPORT_ROAD,  ///< Transport by road vehicle
+	TRANSPORT_WATER, ///< Transport over water
+	TRANSPORT_AIR,   ///< Transport through air
+	TRANSPORT_END,   ///< End of iterations.
+	INVALID_TRANSPORT = 0xff, ///< Sentinel for invalid transport types.
 };
 
 #endif /* TRANSPORT_TYPE_H */

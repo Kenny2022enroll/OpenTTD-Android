@@ -28,8 +28,8 @@ template <typename Tpf> void DumpState(Tpf &pf1, Tpf &pf2)
 	auto f2 = FileHandle::Open("yapf2.txt"sv, "wt");
 	assert(f1.has_value());
 	assert(f2.has_value());
-	fwrite(dmp1.output_buffer.data(), 1, dmp1.output_buffer.size(), *f1);
-	fwrite(dmp2.output_buffer.data(), 1, dmp2.output_buffer.size(), *f2);
+	fwrite(dmp1.m_out.data(), 1, dmp1.m_out.size(), *f1);
+	fwrite(dmp2.m_out.data(), 1, dmp2.m_out.size(), *f2);
 }
 
 template <class Types>
@@ -40,7 +40,7 @@ public:
 	typedef typename Types::NodeList::Item Node; ///< this will be our node type
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited pathfinder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
@@ -66,12 +66,7 @@ private:
 		return true;
 	}
 
-	/**
-	 * Reserve a railway platform. Tile contains the failed tile on abort.
-	 * @param tile The start tile.
-	 * @param dir The direction to reserve further tiles in.
-	 * @return \c true iff reservation succeeded.
-	 */
+	/** Reserve a railway platform. Tile contains the failed tile on abort. */
 	bool ReserveRailStationPlatform(TileIndex &tile, DiagDirection dir)
 	{
 		TileIndex     start = tile;
@@ -91,12 +86,7 @@ private:
 		return true;
 	}
 
-	/**
-	 * Reserve a single track/platform.
-	 * @param tile The start tile.
-	 * @param td The track direction that is to be reserved.
-	 * @return \c true iff reservation succeeded.
-	 */
+	/** Try to reserve a single track/platform. */
 	bool ReserveSingleTrack(TileIndex tile, Trackdir td)
 	{
 		Trackdir rev_td = ReverseTrackdir(td);
@@ -115,9 +105,9 @@ private:
 			}
 
 			/* Green path signal opposing the path? Turn to red. */
-			if (HasPbsSignalOnTrackdir(tile, rev_td) && GetSignalStateByTrackdir(tile, rev_td) == SignalState::Green) {
+			if (HasPbsSignalOnTrackdir(tile, rev_td) && GetSignalStateByTrackdir(tile, rev_td) == SIGNAL_STATE_GREEN) {
 				this->signals_set_to_red.emplace_back(tile, rev_td);
-				SetSignalStateByTrackdir(tile, rev_td, SignalState::Red);
+				SetSignalStateByTrackdir(tile, rev_td, SIGNAL_STATE_RED);
 				MarkTileDirtyByTile(tile);
 			}
 
@@ -131,12 +121,7 @@ private:
 		return tile != this->res_dest_tile || td != this->res_dest_td;
 	}
 
-	/**
-	 * Unreserve a single track/platform. Stops when the previous failure is reached.
-	 * @param tile The start tile.
-	 * @param td The track direction that is to be unreserved.
-	 * @return \c true iff the unreservation succeeded.
-	 */
+	/** Unreserve a single track/platform. Stops when the previous failure is reached. */
 	bool UnreserveSingleTrack(TileIndex tile, Trackdir td)
 	{
 		if (IsRailStationTile(tile)) {
@@ -153,12 +138,7 @@ private:
 	}
 
 public:
-	/**
-	 * Set the target to where the reservation should be extended.
-	 * @param node The destination node.
-	 * @param tile The destination tile.
-	 * @param td The destination track direction.
-	 */
+	/** Set the target to where the reservation should be extended. */
 	inline void SetReservationTarget(Node *node, TileIndex tile, Trackdir td)
 	{
 		this->res_dest_node = node;
@@ -166,10 +146,7 @@ public:
 		this->res_dest_td = td;
 	}
 
-	/**
-	 * Check the node for a possible reservation target.
-	 * @param node The node to check.
-	 */
+	/** Check the node for a possible reservation target. */
 	inline void FindSafePositionOnNode(Node *node)
 	{
 		assert(node->parent != nullptr);
@@ -182,12 +159,7 @@ public:
 		}
 	}
 
-	/**
-	 * Try to reserve the path till the reservation target.
-	 * @param target End location of the reservation.
-	 * @param origin Start location of the reservation.
-	 * @return \c true iff the path could be reserved.
-	 */
+	/** Try to reserve the path till the reservation target. */
 	bool TryReservePath(PBSTileInfo *target, TileIndex origin)
 	{
 		this->res_fail_tile = INVALID_TILE;
@@ -217,7 +189,7 @@ public:
 
 				/* Re-instate green path signals we turned to red. */
 				for (auto [sig_tile, td] : this->signals_set_to_red) {
-					SetSignalStateByTrackdir(sig_tile, td, SignalState::Green);
+					SetSignalStateByTrackdir(sig_tile, td, SIGNAL_STATE_GREEN);
 				}
 
 				return false;
@@ -227,7 +199,7 @@ public:
 		if (target != nullptr) target->okay = true;
 
 		if (Yapf().CanUseGlobalCache(*this->res_dest_node)) {
-			YapfNotifyTrackLayoutChange(INVALID_TILE, Track::Invalid);
+			YapfNotifyTrackLayoutChange(INVALID_TILE, INVALID_TRACK);
 		}
 
 		return true;
@@ -243,14 +215,18 @@ public:
 	typedef typename Node::Key Key; ///< key to hash tables
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
 	}
 
 public:
-	/** @copydoc CYapfBaseT::PfFollowNodeFunc */
+	/**
+	 * Called by YAPF to move from the given node to the next tile. For each
+	 *  reachable trackdir on the new tile creates new node, initializes it
+	 *  and adds it to the open list by calling Yapf().AddNewNode(n)
+	 */
 	inline void PfFollowNode(Node &old_node)
 	{
 		TrackFollower follower{Yapf().GetVehicle()};
@@ -259,7 +235,7 @@ public:
 		}
 	}
 
-	/** @copydoc CYapfBaseT::TransportTypeCharFunc */
+	/** return debug report character to identify the transportation type */
 	inline char TransportTypeChar() const
 	{
 		return 't';
@@ -280,12 +256,12 @@ public:
 		if (max_penalty != 0) pf1.DisableCache(true);
 		FindDepotData result1 = pf1.FindNearestDepotTwoWay(v, t1, td1, t2, td2, max_penalty, reverse_penalty);
 
-		if (IsVisibleSeverity(Facility::Desync, Severity::Warning)) {
+		if (_debug_desync_level >= 2) {
 			Tpf pf2;
 			pf2.DisableCache(true);
 			FindDepotData result2 = pf2.FindNearestDepotTwoWay(v, t1, td1, t2, td2, max_penalty, reverse_penalty);
 			if (result1.tile != result2.tile || (result1.reverse != result2.reverse)) {
-				Debug(Facility::Desync, Severity::Warning, "warning: FindNearestDepotTwoWay cache mismatch: {} vs {}",
+				Debug(desync, 2, "warning: FindNearestDepotTwoWay cache mismatch: {} vs {}",
 						result1.tile != INVALID_TILE ? "T" : "F",
 						result2.tile != INVALID_TILE ? "T" : "F");
 				DumpState(pf1, pf2);
@@ -330,14 +306,18 @@ public:
 	typedef typename Node::Key Key; ///< key to hash tables
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
 	}
 
 public:
-	/** @copydoc CYapfBaseT::PfFollowNodeFunc */
+	/**
+	 * Called by YAPF to move from the given node to the next tile. For each
+	 *  reachable trackdir on the new tile creates new node, initializes it
+	 *  and adds it to the open list by calling Yapf().AddNewNode(n)
+	 */
 	inline void PfFollowNode(Node &old_node)
 	{
 		TrackFollower follower{Yapf().GetVehicle(), Yapf().GetCompatibleRailTypes()};
@@ -346,7 +326,7 @@ public:
 		}
 	}
 
-	/** @copydoc CYapfBaseT::TransportTypeCharFunc */
+	/** Return debug report character to identify the transportation type */
 	inline char TransportTypeChar() const
 	{
 		return 't';
@@ -357,7 +337,7 @@ public:
 		/* Create pathfinder instance */
 		Tpf pf1;
 		bool result1;
-		if (!IsVisibleSeverity(Facility::Desync, Severity::Warning)) {
+		if (_debug_desync_level < 2) {
 			result1 = pf1.FindNearestSafeTile(v, t1, td, override_railtype, false);
 		} else {
 			bool result2 = pf1.FindNearestSafeTile(v, t1, td, override_railtype, true);
@@ -365,7 +345,7 @@ public:
 			pf2.DisableCache(true);
 			result1 = pf2.FindNearestSafeTile(v, t1, td, override_railtype, false);
 			if (result1 != result2) {
-				Debug(Facility::Desync, Severity::Warning, "warning: FindSafeTile cache mismatch: {} vs {}", result2 ? "T" : "F", result1 ? "T" : "F");
+				Debug(desync, 2, "warning: FindSafeTile cache mismatch: {} vs {}", result2 ? "T" : "F", result1 ? "T" : "F");
 				DumpState(pf1, pf2);
 			}
 		}
@@ -408,14 +388,18 @@ public:
 	typedef typename Node::Key Key; ///< key to hash tables
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
 	}
 
 public:
-	/** @copydoc CYapfBaseT::PfFollowNodeFunc */
+	/**
+	 * Called by YAPF to move from the given node to the next tile. For each
+	 *  reachable trackdir on the new tile creates new node, initializes it
+	 *  and adds it to the open list by calling Yapf().AddNewNode(n)
+	 */
 	inline void PfFollowNode(Node &old_node)
 	{
 		TrackFollower follower{Yapf().GetVehicle()};
@@ -424,7 +408,7 @@ public:
 		}
 	}
 
-	/** @copydoc CYapfBaseT::TransportTypeCharFunc */
+	/** return debug report character to identify the transportation type */
 	inline char TransportTypeChar() const
 	{
 		return 't';
@@ -436,7 +420,7 @@ public:
 		Tpf pf1;
 		Trackdir result1;
 
-		if (!IsVisibleSeverity(Facility::Desync, Severity::Warning)) {
+		if (_debug_desync_level < 2) {
 			result1 = pf1.ChooseRailTrack(v, tile, enterdir, tracks, path_found, reserve_track, target, dest);
 		} else {
 			result1 = pf1.ChooseRailTrack(v, tile, enterdir, tracks, path_found, false, nullptr, nullptr);
@@ -444,7 +428,7 @@ public:
 			pf2.DisableCache(true);
 			Trackdir result2 = pf2.ChooseRailTrack(v, tile, enterdir, tracks, path_found, reserve_track, target, dest);
 			if (result1 != result2) {
-				Debug(Facility::Desync, Severity::Warning, "warning: ChooseRailTrack cache mismatch: {} vs {}", result1, result2);
+				Debug(desync, 2, "warning: ChooseRailTrack cache mismatch: {} vs {}", result1, result2);
 				DumpState(pf1, pf2);
 			}
 		}
@@ -459,15 +443,15 @@ public:
 
 		/* set origin and destination nodes */
 		PBSTileInfo origin = FollowTrainReservation(v);
-		Yapf().SetOrigin(origin.tile, origin.trackdir, INVALID_TILE, Trackdir::Invalid, 1);
+		Yapf().SetOrigin(origin.tile, origin.trackdir, INVALID_TILE, INVALID_TRACKDIR, 1);
 		Yapf().SetTreatFirstRedTwoWaySignalAsEOL(true);
 		Yapf().SetDestination(v);
 
 		/* find the best path */
 		path_found = Yapf().FindPath(v);
 
-		/* if path not found - return Trackdir::Invalid */
-		Trackdir next_trackdir = Trackdir::Invalid;
+		/* if path not found - return INVALID_TRACKDIR */
+		Trackdir next_trackdir = INVALID_TRACKDIR;
 		Node *node = Yapf().GetBestNode();
 		if (node != nullptr) {
 			/* reserve till end of path */
@@ -485,7 +469,7 @@ public:
 
 			/* If the best PF node has no parent, then there is no (valid) best next trackdir to return.
 			 * This occurs when the PF is called while the train is already at its destination. */
-			if (prev == nullptr) return Trackdir::Invalid;
+			if (prev == nullptr) return INVALID_TRACKDIR;
 
 			/* return trackdir from the best origin node (one of start nodes) */
 			Node &best_next_node = *prev;
@@ -507,12 +491,12 @@ public:
 		Tpf pf1;
 		bool result1 = pf1.CheckReverseTrain(v, t1, td1, t2, td2, reverse_penalty);
 
-		if (IsVisibleSeverity(Facility::Desync, Severity::Warning)) {
+		if (_debug_desync_level >= 2) {
 			Tpf pf2;
 			pf2.DisableCache(true);
 			bool result2 = pf2.CheckReverseTrain(v, t1, td1, t2, td2, reverse_penalty);
 			if (result1 != result2) {
-				Debug(Facility::Desync, Severity::Warning, "warning: CheckReverseTrain cache mismatch: {} vs {}", result1 ? "T" : "F", result2 ? "T" : "F");
+				Debug(desync, 2, "warning: CheckReverseTrain cache mismatch: {} vs {}", result1 ? "T" : "F", result2 ? "T" : "F");
 				DumpState(pf1, pf2);
 			}
 		}
@@ -571,7 +555,6 @@ struct CYapfRailBase : CYapfT<Types> {
 	 * the branch would not be pruned, the rail type change location would
 	 * remain the best intermediate node, and thus the vehicle would still
 	 * go towards the red EOL signal.
-	 * @param n The node to start pruning at.
 	 */
 	void PruneIntermediateNodeBranch(Node *n)
 	{
@@ -600,35 +583,24 @@ Track YapfTrainChooseTrack(const Train *v, TileIndex tile, DiagDirection enterdi
 		? CYapfRailNo90::stChooseRailTrack(v, tile, enterdir, tracks, path_found, reserve_track, target, dest)
 		: CYapfRail::stChooseRailTrack(v, tile, enterdir, tracks, path_found, reserve_track, target, dest);
 
-	return (td_ret != Trackdir::Invalid) ? TrackdirToTrack(td_ret) : FindFirstTrack(tracks);
+	return (td_ret != INVALID_TRACKDIR) ? TrackdirToTrack(td_ret) : FindFirstTrack(tracks);
 }
 
 bool YapfTrainCheckReverse(const Train *v)
 {
-	const Train *moving_front = v->GetMovingFront();
-	const Train *moving_back = v->GetMovingBack();
+	const Train *last_veh = v->Last();
 
 	/* get trackdirs of both ends */
-	Trackdir td = moving_front->GetVehicleTrackdir();
-	Trackdir td_rev = ReverseTrackdir(moving_back->GetVehicleTrackdir());
+	Trackdir td = v->GetVehicleTrackdir();
+	Trackdir td_rev = ReverseTrackdir(last_veh->GetVehicleTrackdir());
 
 	/* tiles where front and back are */
-	TileIndex tile = moving_front->tile;
-	TileIndex tile_rev = moving_back->tile;
+	TileIndex tile = v->tile;
+	TileIndex tile_rev = last_veh->tile;
 
 	int reverse_penalty = 0;
 
-	/* Consider whether the train might back up at reduced speed. */
-	if (_settings_game.difficulty.train_flip_reverse_allowed == TrainFlipReversingAllowed::None && !v->Last()->CanLeadTrain()) {
-		constexpr int DRIVING_BACKWARDS_PENALTY = 100 * YAPF_TILE_LENGTH;
-
-		if (!v->vehicle_flags.Test(VehicleFlag::DrivingBackwards)) {
-			/* We're currently driving forwards at full speed, and would rather not reverse if possible. */
-			reverse_penalty += DRIVING_BACKWARDS_PENALTY;
-		}
-	}
-
-	if (moving_front->track == Track::Wormhole) {
+	if (v->track == TRACK_BIT_WORMHOLE) {
 		/* front in tunnel / on bridge */
 		DiagDirection dir_into_wormhole = GetTunnelBridgeDirection(tile);
 
@@ -636,14 +608,14 @@ bool YapfTrainCheckReverse(const Train *v)
 		/* Now 'tile' is the tunnel entry/bridge ramp the train will reach when driving forward */
 
 		/* Current position of the train in the wormhole */
-		TileIndex cur_tile = TileVirtXY(moving_front->x_pos, moving_front->y_pos);
+		TileIndex cur_tile = TileVirtXY(v->x_pos, v->y_pos);
 
 		/* Add distance to drive in the wormhole as penalty for the forward path, i.e. bonus for the reverse path
 		 * Note: Negative penalties are ok for the start tile. */
 		reverse_penalty -= DistanceManhattan(cur_tile, tile) * YAPF_TILE_LENGTH;
 	}
 
-	if (moving_back->track == Track::Wormhole) {
+	if (last_veh->track == TRACK_BIT_WORMHOLE) {
 		/* back in tunnel / on bridge */
 		DiagDirection dir_into_wormhole = GetTunnelBridgeDirection(tile_rev);
 
@@ -651,7 +623,7 @@ bool YapfTrainCheckReverse(const Train *v)
 		/* Now 'tile_rev' is the tunnel entry/bridge ramp the train will reach when reversing */
 
 		/* Current position of the last wagon in the wormhole */
-		TileIndex cur_tile = TileVirtXY(moving_back->x_pos, moving_back->y_pos);
+		TileIndex cur_tile = TileVirtXY(last_veh->x_pos, last_veh->y_pos);
 
 		/* Add distance to drive in the wormhole as penalty for the revere path. */
 		reverse_penalty += DistanceManhattan(cur_tile, tile_rev) * YAPF_TILE_LENGTH;
@@ -669,11 +641,11 @@ bool YapfTrainCheckReverse(const Train *v)
 
 FindDepotData YapfTrainFindNearestDepot(const Train *v, int max_penalty)
 {
-	const Train *moving_back = v->GetMovingBack();
+	const Train *last_veh = v->Last();
 
 	PBSTileInfo origin = FollowTrainReservation(v);
-	TileIndex last_tile = moving_back->tile;
-	Trackdir td_rev = ReverseTrackdir(moving_back->GetVehicleTrackdir());
+	TileIndex last_tile = last_veh->tile;
+	Trackdir td_rev = ReverseTrackdir(last_veh->GetVehicleTrackdir());
 
 	return _settings_game.pf.forbid_90_deg
 		? CYapfAnyDepotRailNo90::stFindNearestDepotTwoWay(v, origin.tile, origin.trackdir, last_tile, td_rev, max_penalty, YAPF_INFINITE_PENALTY)

@@ -10,6 +10,7 @@
 #ifndef YAPF_COMMON_HPP
 #define YAPF_COMMON_HPP
 
+#include "../../core/bitmath_func.hpp"
 #include "../../tile_type.h"
 #include "../../track_type.h"
 
@@ -22,22 +23,19 @@ public:
 	typedef typename Node::Key Key; ///< key to hash tables
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
 	}
 
 public:
-	/**
-	 * Set origin tile / trackdir mask.
-	 * @param tile The start tile.
-	 * @param trackdirs The start track directions.
-	 */
+	/** Set origin tile / trackdir mask */
 	void SetOrigin(TileIndex tile, TrackdirBits trackdirs)
 	{
-		bool is_choice = trackdirs.Count() > 1;
-		for (Trackdir td : trackdirs) {
+		bool is_choice = (KillFirstBit(trackdirs) != TRACKDIR_BIT_NONE);
+		for (TrackdirBits tdb = trackdirs; tdb != TRACKDIR_BIT_NONE; tdb = KillFirstBit(tdb)) {
+			Trackdir td = (Trackdir)FindFirstBit(tdb);
 			Node &node = Yapf().CreateNewNode();
 			node.Set(nullptr, tile, td, is_choice);
 			Yapf().AddStartupNode(node);
@@ -54,30 +52,23 @@ public:
 	typedef typename Node::Key Key; ///< key to hash tables
 
 protected:
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
 	}
 
 public:
-	/**
-	 * Set origin (tiles, trackdirs, etc.).
-	 * @param forward_tile The start tile when going forward.
-	 * @param forward_td The track direction when going forward.
-	 * @param reverse_tile The start tile when going backward.
-	 * @param reverse_td The track direction when going backward.
-	 * @param reverse_penalty The penalty for reversing.
-	 */
+	/** set origin (tiles, trackdirs, etc.) */
 	void SetOrigin(TileIndex forward_tile, Trackdir forward_td, TileIndex reverse_tile = INVALID_TILE,
-			Trackdir reverse_td = Trackdir::Invalid, int reverse_penalty = 0)
+			Trackdir reverse_td = INVALID_TRACKDIR, int reverse_penalty = 0)
 	{
-		if (forward_tile != INVALID_TILE && forward_td != Trackdir::Invalid) {
+		if (forward_tile != INVALID_TILE && forward_td != INVALID_TRACKDIR) {
 			Node &node = Yapf().CreateNewNode();
 			node.Set(nullptr, forward_tile, forward_td, false);
 			Yapf().AddStartupNode(node);
 		}
-		if (reverse_tile != INVALID_TILE && reverse_td != Trackdir::Invalid) {
+		if (reverse_tile != INVALID_TILE && reverse_td != INVALID_TRACKDIR) {
 			Node &node = Yapf().CreateNewNode();
 			node.Set(nullptr, reverse_tile, reverse_td, false);
 			node.cost = reverse_penalty;

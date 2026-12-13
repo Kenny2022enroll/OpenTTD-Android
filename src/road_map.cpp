@@ -21,14 +21,14 @@
 bool MayHaveRoad(Tile t)
 {
 	switch (GetTileType(t)) {
-		case TileType::Road:
+		case MP_ROAD:
 			return true;
 
-		case TileType::Station:
+		case MP_STATION:
 			return IsAnyRoadStop(t);
 
-		case TileType::TunnelBridge:
-			return GetTunnelBridgeTransportType(t) == TransportType::Road;
+		case MP_TUNNELBRIDGE:
+			return GetTunnelBridgeTransportType(t) == TRANSPORT_ROAD;
 
 		default:
 			return false;
@@ -47,16 +47,16 @@ bool MayHaveRoad(Tile t)
  * for bridge ramps and tunnel entrances is returned depending
  * on the orientation of the tunnel or bridge.
  * @param tile the tile to get the road bits for
- * @param rtt the road type to get the road bits form
+ * @param rt   the road type to get the road bits form
  * @param straight_tunnel_bridge_entrance whether to return straight road bits for tunnels/bridges.
  * @return the road bits of the given tile
  */
 RoadBits GetAnyRoadBits(Tile tile, RoadTramType rtt, bool straight_tunnel_bridge_entrance)
 {
-	if (!MayHaveRoad(tile) || !HasTileRoadType(tile, rtt)) return {};
+	if (!MayHaveRoad(tile) || !HasTileRoadType(tile, rtt)) return ROAD_NONE;
 
 	switch (GetTileType(tile)) {
-		case TileType::Road:
+		case MP_ROAD:
 			switch (GetRoadTileType(tile)) {
 				default:
 				case RoadTileType::Normal:   return GetRoadBits(tile, rtt);
@@ -64,17 +64,17 @@ RoadBits GetAnyRoadBits(Tile tile, RoadTramType rtt, bool straight_tunnel_bridge
 				case RoadTileType::Depot:    return DiagDirToRoadBits(GetRoadDepotDirection(tile));
 			}
 
-		case TileType::Station:
+		case MP_STATION:
 			assert(IsAnyRoadStopTile(tile)); // ensured by MayHaveRoad
 			if (IsDriveThroughStopTile(tile)) return AxisToRoadBits(GetDriveThroughStopAxis(tile));
 			return DiagDirToRoadBits(GetBayRoadStopDir(tile));
 
-		case TileType::TunnelBridge:
-			assert(GetTunnelBridgeTransportType(tile) == TransportType::Road); // ensured by MayHaveRoad
+		case MP_TUNNELBRIDGE:
+			assert(GetTunnelBridgeTransportType(tile) == TRANSPORT_ROAD); // ensured by MayHaveRoad
 			return straight_tunnel_bridge_entrance ?
 					AxisToRoadBits(DiagDirToAxis(GetTunnelBridgeDirection(tile))) :
 					DiagDirToRoadBits(ReverseDiagDir(GetTunnelBridgeDirection(tile)));
 
-		default: return {};
+		default: return ROAD_NONE;
 	}
 }

@@ -30,10 +30,10 @@ private:
 	};
 
 	PriorityComparator        comp;
-	std::vector<PriorityItem, ScriptStdAllocator<PriorityItem>> queue; ///< The priority list
+	std::vector<PriorityItem> queue;  ///< The priority list
 
 public:
-	~ScriptPriorityQueue() override;
+	~ScriptPriorityQueue();
 
 #ifdef DOXYGEN_API
 	/**
@@ -73,8 +73,8 @@ public:
 #else
 	SQInteger Insert(HSQUIRRELVM vm);
 	SQInteger Pop(HSQUIRRELVM vm);
-	SQInteger Peek(HSQUIRRELVM vm) const;
-	SQInteger Exists(HSQUIRRELVM vm) const;
+	SQInteger Peek(HSQUIRRELVM vm);
+	SQInteger Exists(HSQUIRRELVM vm);
 	SQInteger Clear(HSQUIRRELVM vm);
 #endif /* DOXYGEN_API */
 
@@ -82,13 +82,13 @@ public:
 	 * Check if the queue is empty.
 	 * @return true if the queue is empty.
 	 */
-	bool IsEmpty() const;
+	bool IsEmpty();
 
 	/**
 	 * Returns the amount of items in the queue.
 	 * @return amount of items in the queue.
 	 */
-	SQInteger Count() const;
+	SQInteger Count();
 };
 
 #endif /* SCRIPT_PRIORITYQUEUE_HPP */

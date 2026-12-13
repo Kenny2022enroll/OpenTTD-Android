@@ -5,12 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file newgrf_roadstop.cpp Handling of NewGRF road stops. */
+/** @file command.cpp Handling of NewGRF road stops. */
 
 #include "stdafx.h"
 #include "debug.h"
 #include "station_base.h"
-#include "station_func.h"
+#include "roadstop_base.h"
 #include "newgrf_badge.h"
 #include "newgrf_roadstop.h"
 #include "newgrf_cargo.h"
@@ -18,11 +18,13 @@
 #include "gfx_type.h"
 #include "company_func.h"
 #include "road.h"
+#include "window_type.h"
 #include "timer/timer_game_calendar.h"
 #include "town.h"
 #include "tile_cmd.h"
 #include "viewport_func.h"
 #include "newgrf_animation_base.h"
+#include "newgrf_sound.h"
 
 #include "table/strings.h"
 
@@ -47,7 +49,7 @@ bool RoadStopClass::IsUIAvailable(uint) const
 }
 
 /* Instantiate RoadStopClass. */
-template class NewGRFClass<RoadStopSpec, RoadStopClassID>;
+template class NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
 
 static const uint NUM_ROADSTOPSPECS_PER_STATION = 63; ///< Maximum number of parts per station.
 
@@ -64,14 +66,7 @@ uint32_t RoadStopScopeResolver::GetRandomBits() const
 
 uint32_t RoadStopScopeResolver::GetRandomTriggers() const
 {
-	if (this->st == nullptr) return 0;
-
-	StationRandomTriggers triggers = st->waiting_random_triggers;
-
-	auto it = this->st->tile_waiting_random_triggers.find(this->tile);
-	if (it != std::end(this->st->tile_waiting_random_triggers)) triggers.Set(it->second);
-
-	return triggers.base();
+	return this->st == nullptr ? 0 : this->st->waiting_random_triggers.base();
 }
 
 uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
@@ -101,13 +96,13 @@ uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] u
 			return 2;
 
 		/* Terrain type */
-		case 0x42: return this->tile == INVALID_TILE ? 0 : (GetTileSlope(this->tile) << 8 | GetTerrainType(this->tile, TileContext::Normal));
+		case 0x42: return this->tile == INVALID_TILE ? 0 : (GetTileSlope(this->tile) << 8 | GetTerrainType(this->tile, TCX_NORMAL));
 
 		/* Road type */
-		case 0x43: return get_road_type_variable(RoadTramType::Road);
+		case 0x43: return get_road_type_variable(RTT_ROAD);
 
 		/* Tram type */
-		case 0x44: return get_road_type_variable(RoadTramType::Tram);
+		case 0x44: return get_road_type_variable(RTT_TRAM);
 
 		/* Town zone and Manhattan distance of closest town */
 		case 0x45: {
@@ -164,7 +159,7 @@ uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] u
 
 			if (!IsAnyRoadStopTile(nearby_tile)) return 0xFFFFFFFF;
 
-			GrfID grfid = this->st->roadstop_speclist[GetCustomRoadStopSpecIndex(this->tile)].grfid;
+			uint32_t grfid = this->st->roadstop_speclist[GetCustomRoadStopSpecIndex(this->tile)].grfid;
 			bool same_orientation = GetStationGfx(this->tile) == GetStationGfx(nearby_tile);
 			bool same_station = GetStationIndex(nearby_tile) == this->st->index;
 			uint32_t res = GetStationGfx(nearby_tile) << 12 | !same_orientation << 11 | !!same_station << 10;
@@ -189,7 +184,7 @@ uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] u
 			if (!IsCustomRoadStopSpecIndex(nearby_tile)) return 0;
 
 			const auto &sm = BaseStation::GetByTile(nearby_tile)->roadstop_speclist[GetCustomRoadStopSpecIndex(nearby_tile)];
-			return FlattenNewGRFLabel(sm.grfid);
+			return sm.grfid;
 		}
 
 		/* 16 bit road stop ID of nearby tiles */
@@ -200,7 +195,7 @@ uint32_t RoadStopScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] u
 			if (!IsAnyRoadStopTile(nearby_tile)) return 0xFFFFFFFF;
 			if (!IsCustomRoadStopSpecIndex(nearby_tile)) return 0xFFFE;
 
-			GrfID grfid = this->st->roadstop_speclist[GetCustomRoadStopSpecIndex(this->tile)].grfid;
+			uint32_t grfid = this->st->roadstop_speclist[GetCustomRoadStopSpecIndex(this->tile)].grfid;
 
 			const auto &sm = BaseStation::GetByTile(nearby_tile)->roadstop_speclist[GetCustomRoadStopSpecIndex(nearby_tile)];
 			if (sm.grfid == grfid) {
@@ -237,7 +232,7 @@ RoadStopResolverObject::RoadStopResolverObject(const RoadStopSpec *roadstopspec,
 		/* Pick the first cargo that we have waiting */
 		for (const auto &[cargo, spritegroup] : roadstopspec->grf_prop.spritegroups) {
 			if (cargo < NUM_CARGO && station->goods[cargo].TotalCount() > 0) {
-				ctype = static_cast<CargoType>(cargo);
+				ctype = cargo;
 				this->root_spritegroup = spritegroup;
 				break;
 			}
@@ -279,10 +274,10 @@ uint16_t GetRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t para
  * Draw representation of a road stop tile for GUI purposes.
  * @param x position x of image.
  * @param y position y of image.
+ * @param image an int offset for the sprite.
  * @param roadtype the RoadType of the underlying road.
  * @param spec the RoadStop's spec.
- * @param type The type of station.
- * @param view The road stop's view.
+ * @return true of the tile was drawn (allows for fallback to default graphics)
  */
 void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec, StationType type, int view)
 {
@@ -324,10 +319,10 @@ void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec,
 		/* Road underlay takes precedence over tram */
 		if (type == StationType::RoadWaypoint || draw_mode.Test(RoadStopDrawMode::Overlay)) {
 			if (rti->UsesOverlay()) {
-				SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, RoadSpriteType::Ground);
+				SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_GROUND);
 				DrawSprite(ground + sprite_offset, PAL_NONE, x, y);
 
-				SpriteID overlay = GetCustomRoadSprite(rti, INVALID_TILE, RoadSpriteType::Overlay);
+				SpriteID overlay = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_OVERLAY);
 				if (overlay) DrawSprite(overlay + sprite_offset, PAL_NONE, x, y);
 			} else if (RoadTypeIsTram(roadtype)) {
 				DrawSprite(SPR_TRAMWAY_TRAM + sprite_offset, PAL_NONE, x, y);
@@ -336,7 +331,7 @@ void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec,
 	} else {
 		/* Bay stop */
 		if (draw_mode.Test(RoadStopDrawMode::Road) && rti->UsesOverlay()) {
-			SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, RoadSpriteType::Roadstop);
+			SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_ROADSTOP);
 			DrawSprite(ground + view, PAL_NONE, x, y);
 		}
 	}
@@ -355,16 +350,7 @@ std::optional<SpriteLayoutProcessor> GetRoadStopLayout(TileInfo *ti, const RoadS
 	return group->ProcessRegisters(object, nullptr);
 }
 
-/**
- * Perform the road stop callback in the context of the AnimationBase callback.
- * @param callback The identifier of the callback.
- * @param param1 The first parameter of the NewGRF callback.
- * @param param2 The second parameter of the NewGRF callback.
- * @param roadstopspec The specification to run the callback on.
- * @param st The station the road stop is part of.
- * @param tile The tile the road stop is at.
- * @return The NewGRF result of the callback.
- */
+/** Wrapper for animation control, see GetRoadStopCallback. */
 uint16_t GetAnimRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t param2, const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, int)
 {
 	return GetRoadStopCallback(callback, param1, param2, roadstopspec, st, tile, INVALID_ROADTYPE, GetStationType(tile), GetStationGfx(tile));
@@ -431,49 +417,41 @@ void TriggerRoadStopAnimation(BaseStation *st, TileIndex trigger_tile, StationAn
  */
 void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type)
 {
-	/* List of coverage areas for each animation trigger */
-	static constexpr EnumIndexArray<TriggerArea, StationRandomTrigger, StationRandomTrigger::End> tas{
-		TriggerArea::Whole, TriggerArea::Whole, TriggerArea::Platform, TriggerArea::Platform, TriggerArea::Platform, TriggerArea::Platform
-	};
-
 	assert(st != nullptr);
 
 	/* Check the cached cargo trigger bitmask to see if we need
 	 * to bother with any further processing.
 	 * Note: cached_roadstop_cargo_triggers must be non-zero even for cargo-independent triggers. */
-	if (st->cached_roadstop_cargo_triggers.None()) return;
-	if (IsValidCargoType(cargo_type) && !st->cached_roadstop_cargo_triggers.Test(cargo_type)) return;
+	if (st->cached_roadstop_cargo_triggers == 0) return;
+	if (IsValidCargoType(cargo_type) && !HasBit(st->cached_roadstop_cargo_triggers, cargo_type)) return;
 
-	TriggerArea ta = tas[trigger];
-	if (ta == TriggerArea::Whole) st->waiting_random_triggers.Set(trigger);
-	StationRandomTriggers used_random_triggers;
+	st->waiting_random_triggers.Set(trigger);
 
 	uint32_t whole_reseed = 0;
 
-	CargoTypes cargo_waiting{};
+	/* Bitmask of completely empty cargo types to be matched. */
+	CargoTypes empty_mask{};
 	if (trigger == StationRandomTrigger::CargoTaken) {
-		cargo_waiting = GetCargoWaitingMask(Station::From(st));
+		empty_mask = GetEmptyMask(Station::From(st));
 	}
 
+	StationRandomTriggers used_random_triggers;
 	auto process_tile = [&](TileIndex cur_tile) {
 		const RoadStopSpec *ss = GetRoadStopSpec(cur_tile);
 		if (ss == nullptr) return;
 
-		st->tile_waiting_random_triggers[tile].Set(trigger);
-
 		/* Cargo taken "will only be triggered if all of those
 		 * cargo types have no more cargo waiting." */
 		if (trigger == StationRandomTrigger::CargoTaken) {
-			if (ss->cargo_triggers.Any(cargo_waiting)) return;
+			if ((ss->cargo_triggers & ~empty_mask) != 0) return;
 		}
 
-		if (!IsValidCargoType(cargo_type) || ss->cargo_triggers.Test(cargo_type)) {
+		if (!IsValidCargoType(cargo_type) || HasBit(ss->cargo_triggers, cargo_type)) {
 			RoadStopResolverObject object(ss, st, cur_tile, INVALID_ROADTYPE, GetStationType(cur_tile), GetStationGfx(cur_tile));
-			object.SetWaitingRandomTriggers(st->waiting_random_triggers | st->tile_waiting_random_triggers[tile]);
+			object.SetWaitingRandomTriggers(st->waiting_random_triggers);
 
 			object.ResolveRerandomisation();
 
-			st->tile_waiting_random_triggers[tile].Reset(object.GetUsedRandomTriggers());
 			used_random_triggers.Set(object.GetUsedRandomTriggers());
 
 			uint32_t reseed = object.GetReseedSum();
@@ -491,7 +469,7 @@ void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandom
 			}
 		}
 	};
-	if (ta == TriggerArea::Whole) {
+	if (trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken) {
 		for (const RoadStopTileData &tile_data : st->custom_roadstop_tile_data) {
 			process_tile(tile_data.tile);
 		}
@@ -603,7 +581,7 @@ std::optional<uint8_t> AllocateSpecToRoadStop(const RoadStopSpec *spec, BaseStat
 
 	/* Try to find an unused spec slot */
 	for (i = 1; i < st->roadstop_speclist.size() && i < NUM_ROADSTOPSPECS_PER_STATION; i++) {
-		if (st->roadstop_speclist[i].spec == nullptr && st->roadstop_speclist[i].grfid.Empty()) break;
+		if (st->roadstop_speclist[i].spec == nullptr && st->roadstop_speclist[i].grfid == 0) break;
 	}
 
 	if (i == NUM_ROADSTOPSPECS_PER_STATION) {
@@ -651,14 +629,14 @@ void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
 
 	/* This specindex is no longer in use, so deallocate it */
 	st->roadstop_speclist[specindex].spec     = nullptr;
-	st->roadstop_speclist[specindex].grfid = {};
+	st->roadstop_speclist[specindex].grfid    = 0;
 	st->roadstop_speclist[specindex].localidx = 0;
 
 	/* If this was the highest spec index, reallocate */
 	if (specindex == st->roadstop_speclist.size() - 1) {
 		size_t num_specs;
 		for (num_specs = st->roadstop_speclist.size() - 1; num_specs > 0; num_specs--) {
-			if (!st->roadstop_speclist[num_specs].grfid.Empty()) break;
+			if (st->roadstop_speclist[num_specs].grfid != 0) break;
 		}
 
 		if (num_specs > 0) {
@@ -666,7 +644,7 @@ void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
 		} else {
 			st->roadstop_speclist.clear();
 			st->cached_roadstop_anim_triggers = {};
-			st->cached_roadstop_cargo_triggers.Reset();
+			st->cached_roadstop_cargo_triggers = 0;
 			return;
 		}
 	}
@@ -681,13 +659,13 @@ void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
 void RoadStopUpdateCachedTriggers(BaseStation *st)
 {
 	st->cached_roadstop_anim_triggers = {};
-	st->cached_roadstop_cargo_triggers.Reset();
+	st->cached_roadstop_cargo_triggers = 0;
 
 	/* Combine animation trigger bitmask for all road stop specs
 	 * of this station. */
 	for (const auto &sm : GetStationSpecList<RoadStopSpec>(st)) {
 		if (sm.spec == nullptr) continue;
 		st->cached_roadstop_anim_triggers.Set(sm.spec->animation.triggers);
-		st->cached_roadstop_cargo_triggers.Set(sm.spec->cargo_triggers);
+		st->cached_roadstop_cargo_triggers |= sm.spec->cargo_triggers;
 	}
 }

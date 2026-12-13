@@ -20,10 +20,14 @@
 
 #include "../safeguards.h"
 
-/* Doxygen in error_func.h */
-[[noreturn]] void FatalErrorI(const std::string &str)
+/**
+ * Report a fatal error.
+ * @param s Format string.
+ * @note Function does not return.
+ */
+[[noreturn]] void FatalErrorI(const std::string &msg)
 {
-	fmt::print(stderr, "settingsgen: FATAL: {}\n", str);
+	fmt::print(stderr, "settingsgen: FATAL: {}\n", msg);
 	exit(1);
 }
 
@@ -40,7 +44,8 @@ public:
 
 	/**
 	 * Add text to the output buffer.
-	 * @param text Text to store.
+	 * @param text   Text to store.
+	 * @param length Length of the text in bytes.
 	 * @return Number of bytes actually stored.
 	 */
 	size_t Add(std::string_view text)
@@ -137,8 +142,8 @@ private:
 struct SettingsIniFile : IniLoadFile {
 	/**
 	 * Construct a new ini loader.
-	 * @param list_group_names A list with group names that should be loaded as lists instead of variables. @see IniGroupType::List
-	 * @param seq_group_names  A list with group names that should be loaded as lists of names. @see IniGroupType::Sequence
+	 * @param list_group_names A list with group names that should be loaded as lists instead of variables. @see IGT_LIST
+	 * @param seq_group_names  A list with group names that should be loaded as lists of names. @see IGT_SEQUENCE
 	 */
 	SettingsIniFile(const IniGroupNameList &list_group_names = {}, const IniGroupNameList &seq_group_names = {}) :
 			IniLoadFile(list_group_names, seq_group_names)
@@ -175,14 +180,14 @@ static const std::string_view VALIDATION_GROUP_NAME = "validation"; ///< Name of
 static const std::string_view DEFAULTS_GROUP_NAME  = "defaults"; ///< Name of the group containing default values for the template variables.
 
 /**
- * Dump a #IniGroupType::Sequence group into #_stored_output.
+ * Dump a #IGT_SEQUENCE group into #_stored_output.
  * @param ifile      Loaded INI data.
  * @param group_name Name of the group to copy.
  */
 static void DumpGroup(const IniLoadFile &ifile, std::string_view group_name)
 {
 	const IniGroup *grp = ifile.GetGroup(group_name);
-	if (grp != nullptr && grp->type == IniGroupType::Sequence) {
+	if (grp != nullptr && grp->type == IGT_SEQUENCE) {
 		for (const IniItem &item : grp->items) {
 			if (!item.name.empty()) {
 				_stored_output.Add(item.name);
@@ -317,8 +322,8 @@ static void AppendFile(std::optional<std::string_view> fname, FILE *out_fp)
 
 /**
  * Compare two files for identity.
- * @param path1 First file.
- * @param path2 Second file.
+ * @param n1 First file.
+ * @param n2 Second file.
  * @return True if both files are identical.
  */
 static bool CompareFiles(std::filesystem::path path1, std::filesystem::path path2)
@@ -362,14 +367,14 @@ static const OptionData _opts[] = {
  *
  * Last but not least, the [post-amble] group is copied verbatim.
  *
- * @param fname Ini file to process.
+ * @param fname  Ini file to process. @return Exit status of the processing.
  */
 static void ProcessIniFile(std::string_view fname)
 {
 	static const IniLoadFile::IniGroupNameList seq_groups = {PREAMBLE_GROUP_NAME, POSTAMBLE_GROUP_NAME};
 
 	SettingsIniFile ini{{}, seq_groups};
-	ini.LoadFromDisk(fname, Subdirectory::None);
+	ini.LoadFromDisk(fname, NO_DIRECTORY);
 
 	DumpGroup(ini, PREAMBLE_GROUP_NAME);
 	DumpSections(ini);
@@ -380,7 +385,6 @@ static void ProcessIniFile(std::string_view fname)
  * And the main program (what else?)
  * @param argc Number of command-line arguments including the program name itself.
  * @param argv Vector of the command-line arguments.
- * @return The exit code of the application.
  */
 int CDECL main(int argc, char *argv[])
 {
@@ -461,6 +465,12 @@ int CDECL main(int argc, char *argv[])
 	return 0;
 }
 
+/**
+ * Simplified FileHandle::Open which ignores OTTD2FS. Required as settingsgen does not include all of the fileio system.
+ * @param filename UTF-8 encoded filename to open.
+ * @param mode Mode to open file.
+ * @return FileHandle, or std::nullopt on failure.
+ */
 std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
 {
 	auto f = fopen(filename.c_str(), std::string{mode}.c_str());

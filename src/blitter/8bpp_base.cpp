@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../gfx_func.h"
-#include "../spritecache.h"
 #include "8bpp_base.hpp"
 #include "common.hpp"
 

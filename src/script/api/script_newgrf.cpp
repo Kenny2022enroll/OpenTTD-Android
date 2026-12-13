@@ -9,8 +9,9 @@
 
 #include "../../stdafx.h"
 #include "script_newgrf.hpp"
+#include "../../core/bitmath_func.hpp"
 #include "../../newgrf_config.h"
-#include "../../newgrf.h"
+#include "../../string_func.h"
 
 #include "../../safeguards.h"
 
@@ -18,23 +19,23 @@ ScriptNewGRFList::ScriptNewGRFList()
 {
 	for (const auto &c : _grfconfig) {
 		if (!c->flags.Test(GRFConfigFlag::Static)) {
-			this->AddItem(std::byteswap(FlattenNewGRFLabel(c->ident.grfid)));
+			this->AddItem(std::byteswap(c->ident.grfid));
 		}
 	}
 }
 
 /* static */ bool ScriptNewGRF::IsLoaded(SQInteger grfid)
 {
-	GrfID id = UnflattenNewGRFLabel<GrfID>(std::byteswap(static_cast<uint32_t>(grfid)));
+	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
 
-	return std::ranges::any_of(_grfconfig, [id](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == id; });
+	return std::ranges::any_of(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
 }
 
 /* static */ SQInteger ScriptNewGRF::GetVersion(SQInteger grfid)
 {
-	GrfID id = UnflattenNewGRFLabel<GrfID>(std::byteswap(static_cast<uint32_t>(grfid)));
+	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
 
-	auto it = std::ranges::find_if(_grfconfig, [id](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == id; });
+	auto it = std::ranges::find_if(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
 	if (it != std::end(_grfconfig)) return (*it)->version;
 
 	return 0;
@@ -42,9 +43,9 @@ ScriptNewGRFList::ScriptNewGRFList()
 
 /* static */ std::optional<std::string> ScriptNewGRF::GetName(SQInteger grfid)
 {
-	GrfID id = UnflattenNewGRFLabel<GrfID>(std::byteswap(static_cast<uint32_t>(grfid)));
+	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
 
-	auto it = std::ranges::find_if(_grfconfig, [id](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == id; });
+	auto it = std::ranges::find_if(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
 	if (it != std::end(_grfconfig)) return (*it)->GetName();
 
 	return std::nullopt;

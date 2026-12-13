@@ -5,11 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file packet.h Basic functions to create, fill and read packets. */
+/**
+ * @file packet.h Basic functions to create, fill and read packets.
+ */
 
 #ifndef NETWORK_CORE_PACKET_H
 #define NETWORK_CORE_PACKET_H
 
+#include "os_abstraction.h"
 #include "config.h"
 #include "core.h"
 #include "../../core/convertible_through_base.hpp"
@@ -17,21 +20,6 @@
 
 typedef uint16_t PacketSize; ///< Size of the whole packet.
 typedef uint8_t  PacketType; ///< Identifier for the packet
-
-/**
- * Trait to mark an enumeration as a PacketType.
- *
- * All packets in the context of OpenTTD's protocols have the same basic structure.
- * A single byte identifier of the packet and then two bytes for the length. That
- * identifier is unique for each stream of packets, which are separate enumerations.
- * This trait allows us to only allow one of these PacketType enumerations when
- * creating the packet, but not any other enumeration. It is up to the developer to
- * ensure that the right enumeration is used for a socket handler.
- */
-template <typename enum_type>
-struct IsEnumPacketType {
-	static constexpr bool value = false; ///< True iff a PacketType.
-};
 
 /**
  * Internal entity of a packet. As everything is sent as a packet,
@@ -53,8 +41,8 @@ struct IsEnumPacketType {
  *     (year % 4 == 0) and ((year % 100 != 0) or (year % 400 == 0))
  */
 struct Packet {
-	static constexpr size_t ENCODED_LENGTH_OF_PACKET_SIZE = sizeof(PacketSize); ///< The length of the packet size in the byte stream once it's encoded.
-	static constexpr size_t ENCODED_LENGTH_OF_PACKET_TYPE = sizeof(PacketType); ///< The length of the packet type in the byte stream once it's encoded.
+	static constexpr size_t EncodedLengthOfPacketSize() { return sizeof(PacketSize); }
+	static constexpr size_t EncodedLengthOfPacketType() { return sizeof(PacketType); }
 private:
 	/** The current read/write position in the packet */
 	PacketSize pos;
@@ -67,20 +55,8 @@ private:
 	NetworkSocketHandler *cs;
 
 public:
-	Packet(NetworkSocketHandler *cs, size_t limit, size_t initial_read_size = Packet::ENCODED_LENGTH_OF_PACKET_SIZE);
+	Packet(NetworkSocketHandler *cs, size_t limit, size_t initial_read_size = EncodedLengthOfPacketSize());
 	Packet(NetworkSocketHandler *cs, PacketType type, size_t limit = COMPAT_MTU);
-
-	/**
-	 * Creates a packet to send
-	 * @param cs    The socket handler associated with the socket we are writing to; could be \c nullptr.
-	 * @param type  The type of the packet to send.
-	 * @param limit The maximum number of bytes the packet may have. Default is COMPAT_MTU.
-	 *              Be careful of compatibility with older clients/servers when changing
-	 *              the limit as it might break things if the other side is not expecting
-	 *              much larger packets than what they support.
-	 */
-	template <typename E, typename = std::enable_if_t<IsEnumPacketType<E>::value>>
-	Packet(NetworkSocketHandler *cs, E type, size_t limit = COMPAT_MTU) : Packet(cs, to_underlying(type), limit) {}
 
 	/* Sending/writing of packets */
 	void PrepareToSend();
@@ -88,7 +64,6 @@ public:
 	bool   CanWriteToPacket(size_t bytes_to_write);
 	void   Send_bool  (bool   data);
 	void   Send_uint8 (uint8_t  data);
-	/** @copydoc Packet::Send_uint8(uint8_t) */
 	void   Send_uint8 (const ConvertibleThroughBase auto &data) { this->Send_uint8(data.base()); }
 	void   Send_uint16(uint16_t data);
 	void   Send_uint32(uint32_t data);
@@ -127,7 +102,7 @@ public:
 	 * @return The return value of the transfer_function.
 	 */
 	template <typename F>
-	std::ptrdiff_t TransferOutWithLimit(F transfer_function, size_t limit)
+	ssize_t TransferOutWithLimit(F transfer_function, size_t limit)
 	{
 		size_t amount = std::min(this->RemainingBytesToTransfer(), limit);
 		if (amount == 0) return 0;
@@ -135,7 +110,7 @@ public:
 		assert(this->pos < this->buffer.size());
 		assert(this->pos + amount <= this->buffer.size());
 		auto output_buffer = std::span<const uint8_t>(this->buffer.data() + this->pos, amount);
-		std::ptrdiff_t bytes = transfer_function(output_buffer);
+		ssize_t bytes = transfer_function(output_buffer);
 		if (bytes > 0) this->pos += bytes;
 		return bytes;
 	}
@@ -150,7 +125,7 @@ public:
 	 * @return The return value of the transfer_function.
 	 */
 	template <typename F>
-	std::ptrdiff_t TransferOut(F transfer_function)
+	ssize_t TransferOut(F transfer_function)
 	{
 		return TransferOutWithLimit(transfer_function, std::numeric_limits<size_t>::max());
 	}
@@ -179,7 +154,7 @@ public:
 	 * @return The return value of the transfer_function.
 	 */
 	template <typename F>
-	std::ptrdiff_t TransferIn(F transfer_function)
+	ssize_t TransferIn(F transfer_function)
 	{
 		size_t amount = this->RemainingBytesToTransfer();
 		if (amount == 0) return 0;
@@ -187,7 +162,7 @@ public:
 		assert(this->pos < this->buffer.size());
 		assert(this->pos + amount <= this->buffer.size());
 		auto input_buffer = std::span<uint8_t>(this->buffer.data() + this->pos, amount);
-		std::ptrdiff_t bytes = transfer_function(input_buffer);
+		ssize_t bytes = transfer_function(input_buffer);
 		if (bytes > 0) this->pos += bytes;
 		return bytes;
 	}

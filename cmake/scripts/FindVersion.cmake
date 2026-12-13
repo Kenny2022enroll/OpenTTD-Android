@@ -12,8 +12,20 @@ endif()
 #
 
 find_package(Git QUIET)
+if(REV_VERSION_OVERRIDE)
+    # Distribution builds can target an official release even though their
+    # source tree contains platform changes. Network compatibility requires
+    # the exact release string and NewGRF version, so report the requested tag
+    # and the stable-release bit instead of this fork's commit hash.
+    set(REV_VERSION "${REV_VERSION_OVERRIDE}")
+    set(REV_MODIFIED 0)
+    set(REV_HASH "14ec60f248547d4d062a1160f0fc26d742319888")
+    set(REV_ISODATE "20260404")
+    set(REV_ISTAG 1)
+    set(REV_ISSTABLETAG 1)
+    message(STATUS "Version overridden for network compatibility: ${REV_VERSION}")
 # ${CMAKE_SOURCE_DIR}/.git may be a directory or a regular file
-if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
+elseif(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     # Make sure LC_ALL is set to something desirable
     set(SAVED_LC_ALL "$ENV{LC_ALL}")
     set(ENV{LC_ALL} C)

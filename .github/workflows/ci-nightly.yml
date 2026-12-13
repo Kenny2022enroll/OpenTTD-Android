@@ -31,8 +31,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - msystem: UCRT64
+        - msystem: MINGW64
           arch: x86_64
+        - msystem: MINGW32
+          arch: i686
 
     name: MinGW (${{ matrix.arch }})
 
@@ -55,4 +57,4 @@ jobs:
 
     steps:
     - name: Check annotations
-      uses: OpenTTD/actions/annotation-check@v8
+      uses: OpenTTD/actions/annotation-check@v6

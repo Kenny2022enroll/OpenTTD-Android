@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file yapf_ship_regions.cpp Implementation of YAPF for water regions, which are used for finding intermediate ship destinations. */
+ /** @file yapf_ship_regions.cpp Implementation of YAPF for water regions, which are used for finding intermediate ship destinations. */
 
 #include "../../stdafx.h"
 #include "../../ship.h"
@@ -62,14 +62,14 @@ struct WaterRegionNode : CYapfNodeT<WaterRegionPatchKey, WaterRegionNode> {
 
 	DiagDirection GetDiagDirFromParent() const
 	{
-		if (this->parent == nullptr) return DiagDirection::Invalid;
+		if (this->parent == nullptr) return INVALID_DIAGDIR;
 		const int dx = this->key.water_region_patch.x - this->parent->key.water_region_patch.x;
 		const int dy = this->key.water_region_patch.y - this->parent->key.water_region_patch.y;
-		if (dx > 0 && dy == 0) return DiagDirection::SW;
-		if (dx < 0 && dy == 0) return DiagDirection::NE;
-		if (dx == 0 && dy > 0) return DiagDirection::SE;
-		if (dx == 0 && dy < 0) return DiagDirection::NW;
-		return DiagDirection::Invalid;
+		if (dx > 0 && dy == 0) return DIAGDIR_SW;
+		if (dx < 0 && dy == 0) return DIAGDIR_NE;
+		if (dx == 0 && dy > 0) return DIAGDIR_SE;
+		if (dx == 0 && dy < 0) return DIAGDIR_NW;
+		return INVALID_DIAGDIR;
 	}
 };
 
@@ -80,7 +80,7 @@ struct WaterRegionFollower : public CFollowTrackWater {};
 
 class YapfShipRegions;
 
-/** Types struct required for YAPF internals. */
+/* Types struct required for YAPF internals. */
 struct WaterRegionTypes {
 	using Tpf = YapfShipRegions;
 	using TrackFollower = WaterRegionFollower;
@@ -131,7 +131,6 @@ public:
 		this->dest.Set(water_region_patch);
 	}
 
-	/** @copydoc CYapfBaseT::PfFollowNodeFunc */
 	inline void PfFollowNode(Node &old_node)
 	{
 		VisitWaterRegionPatchCallback visit_func = [&](const WaterRegionPatchDesc &water_region_patch) {
@@ -142,14 +141,12 @@ public:
 		VisitWaterRegionPatchNeighbours(old_node.key.water_region_patch, visit_func);
 	}
 
-	/** @copydoc CYapfBaseT::PfDetectDestinationFunc */
 	inline bool PfDetectDestination(Node &n) const
 	{
 		return n.key == this->dest;
 	}
 
-	/** @copydoc CYapfBaseT::PfCalcCostFunc */
-	inline bool PfCalcCost(Node &n, [[maybe_unused]] const TrackFollower *follower)
+	inline bool PfCalcCost(Node &n, const TrackFollower *)
 	{
 		n.cost = n.parent->cost + ManhattanDistance(n.key, n.parent->key);
 
@@ -157,13 +154,12 @@ public:
 		Node *grandparent = n.parent->parent;
 		if (grandparent != nullptr) {
 			const DiagDirDiff dir_diff = DiagDirDifference(n.parent->GetDiagDirFromParent(), n.GetDiagDirFromParent());
-			if (dir_diff != DiagDirDiff::Left90 && dir_diff != DiagDirDiff::Right90) n.cost += 1;
+			if (dir_diff != DIAGDIRDIFF_90LEFT && dir_diff != DIAGDIRDIFF_90RIGHT) n.cost += 1;
 		}
 
 		return true;
 	}
 
-	/** @copydoc CYapfBaseT::PfCalcEstimateFunc */
 	inline bool PfCalcEstimate(Node &n)
 	{
 		if (this->PfDetectDestination(n)) {
@@ -176,10 +172,8 @@ public:
 		return true;
 	}
 
-	/** @copydoc CYapfBaseT::TransportTypeCharFunc */
 	inline char TransportTypeChar() const { return '^'; }
 
-	/** @copydoc YapfShipFindWaterRegionPath */
 	static std::vector<WaterRegionPatchDesc> FindWaterRegionPath(const Ship *v, TileIndex start_tile, int max_returned_path_length)
 	{
 		const WaterRegionPatchDesc start_water_region_patch = GetWaterRegionPatchInfo(start_tile);
@@ -199,7 +193,7 @@ public:
 				}
 			}
 		} else {
-			TileIndex tile = v->dest_tile == INVALID_TILE ? TileIndex{} : v->dest_tile;
+			TileIndex tile = v->dest_tile;
 			pf.AddOrigin(GetWaterRegionPatchInfo(tile));
 		}
 

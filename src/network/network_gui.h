@@ -10,14 +10,15 @@
 #ifndef NETWORK_GUI_H
 #define NETWORK_GUI_H
 
+#include "../company_type.h"
 #include "../timer/timer_game_calendar.h"
 #include "../economy_type.h"
 #include "../window_type.h"
 #include "network_type.h"
+#include "network_gamelist.h"
 
-class NetworkAuthenticationPasswordRequest;
-void ShowNetworkNeedPassword(std::shared_ptr<NetworkAuthenticationPasswordRequest> request);
-void ShowNetworkChatQueryWindow(NetworkChatDestinationType type, int dest);
+void ShowNetworkNeedPassword(std::shared_ptr<class NetworkAuthenticationPasswordRequest> request);
+void ShowNetworkChatQueryWindow(DestType type, int dest);
 void ShowJoinStatusWindow();
 void ShowNetworkGameWindow();
 void ShowClientList();
@@ -37,7 +38,6 @@ struct NetworkCompanyInfo : NetworkCompanyStats {
 	std::string clients;      ///< The clients that control this company (Name1, name2, ..)
 };
 
-/** Reasons to close the window that opts you in for relaying the network game. */
 enum NetworkRelayWindowCloseData : uint8_t {
 	NRWCD_UNHANDLED = 0, ///< Relay request is unhandled.
 	NRWCD_HANDLED = 1, ///< Relay request is handled, either by user or by timeout.

@@ -12,37 +12,36 @@
 #include "../string_func.h"
 #include "newgrf_bytereader.h"
 #include "newgrf_internal.h"
-#include "../newgrf_text.h"
 
 #include "table/strings.h"
 
 #include "../safeguards.h"
 
-/* Action 0x08 (GrfLoadingStage::FileScan) */
+/* Action 0x08 (GLS_FILESCAN) */
 static void ScanInfo(ByteReader &buf)
 {
 	uint8_t grf_version = buf.ReadByte();
-	GrfID grfid = buf.ReadLabel<GrfID>();
+	uint32_t grfid      = buf.ReadDWord();
 	std::string_view name = buf.ReadString();
 
 	_cur_gps.grfconfig->ident.grfid = grfid;
 
 	if (grf_version < 2 || grf_version > 8) {
 		_cur_gps.grfconfig->flags.Set(GRFConfigFlag::Invalid);
-		Debug(Facility::Grf, Severity::Critical, "{}: NewGRF \"{}\" (GRFID {}) uses GRF version {}, which is incompatible with this version of OpenTTD.", _cur_gps.grfconfig->filename, StrMakeValid(name), FormatArrayAsHex(grfid), grf_version);
+		Debug(grf, 0, "{}: NewGRF \"{}\" (GRFID {:08X}) uses GRF version {}, which is incompatible with this version of OpenTTD.", _cur_gps.grfconfig->filename, StrMakeValid(name), std::byteswap(grfid), grf_version);
 	}
 
 	/* GRF IDs starting with 0xFF are reserved for internal TTDPatch use */
-	if (grfid[0] == 0xFF) _cur_gps.grfconfig->flags.Set(GRFConfigFlag::System);
+	if (GB(grfid, 0, 8) == 0xFF) _cur_gps.grfconfig->flags.Set(GRFConfigFlag::System);
 
-	AddGRFTextToList(_cur_gps.grfconfig->name, GRFLanguage::Unspecified, grfid, false, name);
+	AddGRFTextToList(_cur_gps.grfconfig->name, 0x7F, grfid, false, name);
 
 	if (buf.HasData()) {
 		std::string_view info = buf.ReadString();
-		AddGRFTextToList(_cur_gps.grfconfig->info, GRFLanguage::Unspecified, grfid, true, info);
+		AddGRFTextToList(_cur_gps.grfconfig->info, 0x7F, grfid, true, info);
 	}
 
-	/* GrfLoadingStage::FileScan only looks for the action 8, so we can skip the rest of the file */
+	/* GLS_INFOSCAN only looks for the action 8, so we can skip the rest of the file */
 	_cur_gps.skip_sprites = -1;
 }
 
@@ -57,35 +56,29 @@ static void GRFInfo(ByteReader &buf)
 	 * S info          string describing the set, and e.g. author and copyright */
 
 	uint8_t version    = buf.ReadByte();
-	GrfID grfid = buf.ReadLabel<GrfID>();
+	uint32_t grfid     = buf.ReadDWord();
 	std::string_view name = buf.ReadString();
 
-	if (_cur_gps.stage < GrfLoadingStage::Reserve && _cur_gps.grfconfig->status != GRFStatus::Unknown) {
+	if (_cur_gps.stage < GLS_RESERVE && _cur_gps.grfconfig->status != GCS_UNKNOWN) {
 		DisableGrf(STR_NEWGRF_ERROR_MULTIPLE_ACTION_8);
 		return;
 	}
 
 	if (_cur_gps.grffile->grfid != grfid) {
-		Debug(Facility::Grf, Severity::Critical, "GRFInfo: GRFID {} in FILESCAN stage does not match GRFID {} in INIT/RESERVE/ACTIVATION stage", FormatArrayAsHex(_cur_gps.grffile->grfid), FormatArrayAsHex(grfid));
+		Debug(grf, 0, "GRFInfo: GRFID {:08X} in FILESCAN stage does not match GRFID {:08X} in INIT/RESERVE/ACTIVATION stage", std::byteswap(_cur_gps.grffile->grfid), std::byteswap(grfid));
 		_cur_gps.grffile->grfid = grfid;
 	}
 
 	_cur_gps.grffile->grf_version = version;
-	_cur_gps.grfconfig->status = _cur_gps.stage < GrfLoadingStage::Reserve ? GRFStatus::Initialised : GRFStatus::Activated;
+	_cur_gps.grfconfig->status = _cur_gps.stage < GLS_RESERVE ? GCS_INITIALISED : GCS_ACTIVATED;
 
 	/* Do swap the GRFID for displaying purposes since people expect that */
-	Debug(Facility::Grf, Severity::Error, "GRFInfo: Loaded GRFv{} set {} - {} (palette: {}, version: {})", version, FormatArrayAsHex(grfid), StrMakeValid(name), (_cur_gps.grfconfig->palette & GRFP_USE_MASK) ? "Windows" : "DOS", _cur_gps.grfconfig->version);
+	Debug(grf, 1, "GRFInfo: Loaded GRFv{} set {:08X} - {} (palette: {}, version: {})", version, std::byteswap(grfid), StrMakeValid(name), (_cur_gps.grfconfig->palette & GRFP_USE_MASK) ? "Windows" : "DOS", _cur_gps.grfconfig->version);
 }
 
-/** @copydoc GrfActionHandler::FileScan */
 template <> void GrfActionHandler<0x08>::FileScan(ByteReader &buf) { ScanInfo(buf); }
-/** @copybrief GrfActionHandler::SafetyScan */
 template <> void GrfActionHandler<0x08>::SafetyScan(ByteReader &) { }
-/** @copybrief GrfActionHandler::LabelScan */
 template <> void GrfActionHandler<0x08>::LabelScan(ByteReader &) { }
-/** @copydoc GrfActionHandler::Init */
 template <> void GrfActionHandler<0x08>::Init(ByteReader &buf) { GRFInfo(buf); }
-/** @copydoc GrfActionHandler::Reserve */
 template <> void GrfActionHandler<0x08>::Reserve(ByteReader &buf) { GRFInfo(buf); }
-/** @copydoc GrfActionHandler::Activation */
 template <> void GrfActionHandler<0x08>::Activation(ByteReader &buf) { GRFInfo(buf); }

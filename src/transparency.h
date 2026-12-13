@@ -12,6 +12,7 @@
 
 #include "gfx_func.h"
 #include "openttd.h"
+#include "core/bitmath_func.hpp"
 #include "station_type.h"
 
 /**
@@ -19,26 +20,25 @@
  * If you change the order, change the order of the ShowTransparencyToolbar() stuff in transparency_gui.cpp too.
  * If you add or remove an option don't forget to change the transparency 'hot keys' in main_gui.cpp.
  */
-enum class TransparencyOption : uint8_t {
-	Signs = 0, ///< signs
-	Trees = 1, ///< trees
-	Houses = 2, ///< town buildings
-	Industries = 3, ///< industries
-	Buildings = 4, ///< company buildings - depots, stations, HQ, ...
-	Bridges = 5, ///< bridges
-	Structures = 6, ///< other objects such as transmitters and lighthouses
-	Catenary = 7, ///< catenary
-	Text = 8, ///< loading and cost/income text
-	Invalid, ///< Invalid transparency option
+enum TransparencyOption : uint8_t {
+	TO_SIGNS = 0,  ///< signs
+	TO_TREES,      ///< trees
+	TO_HOUSES,     ///< town buildings
+	TO_INDUSTRIES, ///< industries
+	TO_BUILDINGS,  ///< company buildings - depots, stations, HQ, ...
+	TO_BRIDGES,    ///< bridges
+	TO_STRUCTURES, ///< other objects such as transmitters and lighthouses
+	TO_CATENARY,   ///< catenary
+	TO_TEXT,       ///< loading and cost/income text
+	TO_END,
+	TO_INVALID,    ///< Invalid transparency option
 };
 
-/** Bitset of \c TransparencyOption elements. */
-using TransparencyOptions = EnumBitSet<TransparencyOption, uint32_t>;
-
-extern TransparencyOptions _transparency_opt;
-extern TransparencyOptions _transparency_lock;
-extern TransparencyOptions _invisibility_opt;
-extern DisplayOptions _display_opt;
+typedef uint TransparencyOptionBits; ///< transparency option bits
+extern TransparencyOptionBits _transparency_opt;
+extern TransparencyOptionBits _transparency_lock;
+extern TransparencyOptionBits _invisibility_opt;
+extern uint8_t _display_opt;
 extern StationFacilities _facility_display_opt;
 
 /**
@@ -46,11 +46,10 @@ extern StationFacilities _facility_display_opt;
  * and if we aren't in the game menu (there's never transparency)
  *
  * @param to the structure which transparency option is ask for
- * @return \c true if transparency is set for the option, and not in the main menu.
  */
 inline bool IsTransparencySet(TransparencyOption to)
 {
-	return _transparency_opt.Test(to) && _game_mode != GameMode::Menu;
+	return (HasBit(_transparency_opt, to) && _game_mode != GM_MENU);
 }
 
 /**
@@ -58,11 +57,10 @@ inline bool IsTransparencySet(TransparencyOption to)
  * and if we aren't in the game menu (there's never transparency)
  *
  * @param to the structure which invisibility option is ask for
- * @return \c true if invisibility is set for the option, and not in the main menu.
  */
 inline bool IsInvisibilitySet(TransparencyOption to)
 {
-	return IsTransparencySet(to) && _invisibility_opt.Test(to) && _game_mode != GameMode::Menu;
+	return (HasBit(_transparency_opt & _invisibility_opt, to) && _game_mode != GM_MENU);
 }
 
 /**
@@ -72,7 +70,7 @@ inline bool IsInvisibilitySet(TransparencyOption to)
  */
 inline void ToggleTransparency(TransparencyOption to)
 {
-	_transparency_opt.Flip(to);
+	ToggleBit(_transparency_opt, to);
 }
 
 /**
@@ -82,7 +80,7 @@ inline void ToggleTransparency(TransparencyOption to)
  */
 inline void ToggleInvisibility(TransparencyOption to)
 {
-	_invisibility_opt.Flip(to);
+	ToggleBit(_invisibility_opt, to);
 }
 
 /**
@@ -95,11 +93,11 @@ inline void ToggleInvisibility(TransparencyOption to)
 inline void ToggleInvisibilityWithTransparency(TransparencyOption to)
 {
 	if (IsInvisibilitySet(to)) {
-		_invisibility_opt.Reset(to);
-		_transparency_opt.Reset(to);
+		ClrBit(_invisibility_opt, to);
+		ClrBit(_transparency_opt, to);
 	} else {
-		_invisibility_opt.Set(to);
-		_transparency_opt.Set(to);
+		SetBit(_invisibility_opt, to);
+		SetBit(_transparency_opt, to);
 	}
 }
 
@@ -110,22 +108,19 @@ inline void ToggleInvisibilityWithTransparency(TransparencyOption to)
  */
 inline void ToggleTransparencyLock(TransparencyOption to)
 {
-	_transparency_lock.Flip(to);
+	ToggleBit(_transparency_lock, to);
 }
 
 /** Set or clear all non-locked transparency options */
 inline void ResetRestoreAllTransparency()
 {
-	TransparencyOptions unlocked = _transparency_lock;
-	unlocked.Flip();
-
 	/* if none of the non-locked options are set */
-	if (!_transparency_opt.Any(unlocked)) {
+	if ((_transparency_opt & ~_transparency_lock) == 0) {
 		/* set all non-locked options */
-		_transparency_opt.Set(unlocked);
+		_transparency_opt |= GB(~_transparency_lock, 0, TO_END);
 	} else {
 		/* clear all non-locked options */
-		_transparency_opt.Reset(unlocked);
+		_transparency_opt &= _transparency_lock;
 	}
 
 	MarkWholeScreenDirty();

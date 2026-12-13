@@ -25,6 +25,7 @@ class CoreTextFontCache : public TrueTypeFontCache {
 	const Sprite *InternalGetGlyph(GlyphID key, bool use_aa) override;
 public:
 	CoreTextFontCache(FontSize fs, CFAutoRelease<CTFontDescriptorRef> &&font, int pixels);
+	~CoreTextFontCache() {}
 
 	void ClearFontCache() override;
 	GlyphID MapCharToGlyph(char32_t key, bool allow_fallback = true) override;

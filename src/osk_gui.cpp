@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file osk_gui.cpp The On Screen Keyboard GUI. */
+/** @file osk_gui.cpp The On Screen Keyboard GUI */
 
 #include "stdafx.h"
 #include "string_func.h"
@@ -14,8 +14,8 @@
 #include "window_func.h"
 #include "gfx_func.h"
 #include "querystring_gui.h"
-#include "textbuf_gui.h"
 #include "video/video_driver.hpp"
+#include "zoom_func.h"
 #include "core/string_consumer.hpp"
 
 #include "widgets/osk_widget.h"
@@ -28,13 +28,12 @@
 std::string _keyboard_opt[2];
 static char32_t _keyboard[2][OSK_KEYBOARD_ENTRIES];
 
-/** Keys that modify the behaviour/visuals of the keyboard. */
-enum class KeyState : uint8_t {
-	Shift, ///< Shift key.
-	Capslock, ///< Capslock key.
+enum KeyStateBits : uint8_t {
+	KEYS_NONE,
+	KEYS_SHIFT,
+	KEYS_CAPS
 };
-/** Bitset of \c KeyState elements. */
-using KeyStates = EnumBitSet<KeyState, uint8_t>;
+static uint8_t _keystate = KEYS_NONE;
 
 struct OskWindow : public Window {
 	StringID caption{}; ///< the caption for this window.
@@ -43,9 +42,6 @@ struct OskWindow : public Window {
 	Textbuf *text = nullptr; ///< pointer to parent's textbuffer (to update caret position)
 	std::string orig_str{}; ///< Original string.
 	bool shift = false; ///< Is the shift effectively pressed?
-
-	/** States of the keys of the on screen window. */
-	static inline KeyStates keystate{};
 
 	OskWindow(WindowDesc &desc, Window *parent, WidgetID button) : Window(desc)
 	{
@@ -81,7 +77,7 @@ struct OskWindow : public Window {
 	 */
 	void UpdateOskState()
 	{
-		this->shift = OskWindow::keystate.Test(KeyState::Capslock) ^ OskWindow::keystate.Test(KeyState::Shift);
+		this->shift = HasBit(_keystate, KEYS_CAPS) ^ HasBit(_keystate, KEYS_SHIFT);
 
 		for (uint i = 0; i < OSK_KEYBOARD_ENTRIES; i++) {
 			this->SetWidgetDisabledState(WID_OSK_LETTERS + i,
@@ -89,8 +85,8 @@ struct OskWindow : public Window {
 		}
 		this->SetWidgetDisabledState(WID_OSK_SPACE, !IsValidChar(' ', this->qs->text.afilter));
 
-		this->SetWidgetLoweredState(WID_OSK_SHIFT, OskWindow::keystate.Test(KeyState::Shift));
-		this->SetWidgetLoweredState(WID_OSK_CAPS, OskWindow::keystate.Test(KeyState::Capslock));
+		this->SetWidgetLoweredState(WID_OSK_SHIFT, HasBit(_keystate, KEYS_SHIFT));
+		this->SetWidgetLoweredState(WID_OSK_CAPS, HasBit(_keystate, KEYS_CAPS));
 	}
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
@@ -105,7 +101,7 @@ struct OskWindow : public Window {
 		if (widget < WID_OSK_LETTERS) return;
 
 		widget -= WID_OSK_LETTERS;
-		DrawCharCentered(_keyboard[this->shift][widget], r, TextColour::Black);
+		DrawCharCentered(_keyboard[this->shift][widget], r, TC_BLACK);
 	}
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
@@ -118,8 +114,8 @@ struct OskWindow : public Window {
 
 			if (this->qs->text.InsertChar(c)) this->OnEditboxChanged(WID_OSK_TEXT);
 
-			if (OskWindow::keystate.Test(KeyState::Shift)) {
-				OskWindow::keystate.Flip(KeyState::Shift);
+			if (HasBit(_keystate, KEYS_SHIFT)) {
+				ToggleBit(_keystate, KEYS_SHIFT);
 				this->UpdateOskState();
 				this->SetDirty();
 			}
@@ -140,13 +136,13 @@ struct OskWindow : public Window {
 				break;
 
 			case WID_OSK_CAPS:
-				OskWindow::keystate.Flip(KeyState::Capslock);
+				ToggleBit(_keystate, KEYS_CAPS);
 				this->UpdateOskState();
 				this->SetDirty();
 				break;
 
 			case WID_OSK_SHIFT:
-				OskWindow::keystate.Flip(KeyState::Shift);
+				ToggleBit(_keystate, KEYS_SHIFT);
 				this->UpdateOskState();
 				this->SetDirty();
 				break;
@@ -213,11 +209,11 @@ struct OskWindow : public Window {
 	}
 };
 
-static const int HALF_KEY_WIDTH = 7; ///< Width of 1/2 key in pixels.
-static const int INTER_KEY_SPACE = 2; ///< Number of pixels between two keys.
+static const int HALF_KEY_WIDTH = 7;  // Width of 1/2 key in pixels.
+static const int INTER_KEY_SPACE = 2; // Number of pixels between two keys.
 
-static const int TOP_KEY_PADDING = 2; ///< Vertical padding for the top row of keys.
-static const int KEY_PADDING = 6; ///< Vertical padding for remaining key rows.
+static const int TOP_KEY_PADDING = 2; // Vertical padding for the top row of keys.
+static const int KEY_PADDING = 6;     // Vertical padding for remaining key rows.
 
 /**
  * Add a key widget to a row of the keyboard.
@@ -235,17 +231,17 @@ static void AddKey(std::unique_ptr<NWidgetHorizontal> &hor, int pad_y, int num_h
 
 	if (widtype == NWID_SPACER) {
 		auto spc = std::make_unique<NWidgetSpacer>(key_width, 0);
-		spc->SetMinimalTextLines(1, pad_y, FontSize::Normal);
+		spc->SetMinimalTextLines(1, pad_y, FS_NORMAL);
 		hor->Add(std::move(spc));
 	} else {
-		auto leaf = std::make_unique<NWidgetLeaf>(widtype, Colours::Grey, widnum, widdata, STR_NULL);
+		auto leaf = std::make_unique<NWidgetLeaf>(widtype, COLOUR_GREY, widnum, widdata, STR_NULL);
 		leaf->SetMinimalSize(key_width, 0);
-		leaf->SetMinimalTextLines(1, pad_y, FontSize::Normal);
+		leaf->SetMinimalTextLines(1, pad_y, FS_NORMAL);
 		hor->Add(std::move(leaf));
 	}
 }
 
-/** Construct the top row keys (cancel, ok, backspace). @copydoc NWidgetFunctionType */
+/** Construct the top row keys (cancel, ok, backspace). */
 static std::unique_ptr<NWidgetBase> MakeTopKeys()
 {
 	auto hor = std::make_unique<NWidgetHorizontal>();
@@ -257,7 +253,7 @@ static std::unique_ptr<NWidgetBase> MakeTopKeys()
 	return hor;
 }
 
-/** Construct the row containing the digit keys. @copydoc NWidgetFunctionType */
+/** Construct the row containing the digit keys. */
 static std::unique_ptr<NWidgetBase> MakeNumberKeys()
 {
 	std::unique_ptr<NWidgetHorizontal> hor = std::make_unique<NWidgetHorizontalLTR>();
@@ -269,7 +265,7 @@ static std::unique_ptr<NWidgetBase> MakeNumberKeys()
 	return hor;
 }
 
-/** Construct the qwerty row keys. @copydoc NWidgetFunctionType */
+/** Construct the qwerty row keys. */
 static std::unique_ptr<NWidgetBase> MakeQwertyKeys()
 {
 	std::unique_ptr<NWidgetHorizontal> hor = std::make_unique<NWidgetHorizontalLTR>();
@@ -283,7 +279,7 @@ static std::unique_ptr<NWidgetBase> MakeQwertyKeys()
 	return hor;
 }
 
-/** Construct the asdfg row keys. @copydoc NWidgetFunctionType */
+/** Construct the asdfg row keys. */
 static std::unique_ptr<NWidgetBase> MakeAsdfgKeys()
 {
 	std::unique_ptr<NWidgetHorizontal> hor = std::make_unique<NWidgetHorizontalLTR>();
@@ -296,7 +292,7 @@ static std::unique_ptr<NWidgetBase> MakeAsdfgKeys()
 	return hor;
 }
 
-/** Construct the zxcvb row keys. @copydoc NWidgetFunctionType */
+/** Construct the zxcvb row keys. */
 static std::unique_ptr<NWidgetBase> MakeZxcvbKeys()
 {
 	std::unique_ptr<NWidgetHorizontal> hor = std::make_unique<NWidgetHorizontalLTR>();
@@ -310,7 +306,7 @@ static std::unique_ptr<NWidgetBase> MakeZxcvbKeys()
 	return hor;
 }
 
-/** Construct the spacebar row keys. @copydoc NWidgetFunctionType */
+/** Construct the spacebar row keys. */
 static std::unique_ptr<NWidgetBase> MakeSpacebarKeys()
 {
 	auto hor = std::make_unique<NWidgetHorizontal>();
@@ -326,11 +322,11 @@ static std::unique_ptr<NWidgetBase> MakeSpacebarKeys()
 
 
 static constexpr std::initializer_list<NWidgetPart> _nested_osk_widgets = {
-	NWidget(WWT_CAPTION, Colours::Grey, WID_OSK_CAPTION), SetTextStyle(TextColour::White),
-	NWidget(WWT_PANEL, Colours::Grey),
-		NWidget(WWT_EDITBOX, Colours::Grey, WID_OSK_TEXT), SetMinimalSize(252, 0), SetPadding(2, 2, 2, 2),
+	NWidget(WWT_CAPTION, COLOUR_GREY, WID_OSK_CAPTION), SetTextStyle(TC_WHITE),
+	NWidget(WWT_PANEL, COLOUR_GREY),
+		NWidget(WWT_EDITBOX, COLOUR_GREY, WID_OSK_TEXT), SetMinimalSize(252, 0), SetPadding(2, 2, 2, 2),
 	EndContainer(),
-	NWidget(WWT_PANEL, Colours::Grey),
+	NWidget(WWT_PANEL, COLOUR_GREY),
 		NWidget(NWID_VERTICAL), SetPadding(3), SetPIP(0, INTER_KEY_SPACE, 0),
 			NWidgetFunction(MakeTopKeys),
 			NWidgetFunction(MakeNumberKeys),
@@ -342,10 +338,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_osk_widgets = {
 	EndContainer(),
 };
 
-/** Window definition for the on screen keyboard window. */
 static WindowDesc _osk_desc(
-	WindowPosition::Center, {}, 0, 0,
-	WindowClass::OnScreenKeyboard, WindowClass::None,
+	WDP_CENTER, {}, 0, 0,
+	WC_OSK, WC_NONE,
 	{},
 	_nested_osk_widgets
 );
@@ -395,7 +390,7 @@ void GetKeyboardLayout()
  */
 void ShowOnScreenKeyboard(Window *parent, WidgetID button)
 {
-	CloseWindowById(WindowClass::OnScreenKeyboard, 0);
+	CloseWindowById(WC_OSK, 0);
 
 	GetKeyboardLayout();
 	new OskWindow(_osk_desc, parent, button);
@@ -410,7 +405,7 @@ void ShowOnScreenKeyboard(Window *parent, WidgetID button)
  */
 void UpdateOSKOriginalText(const Window *parent, WidgetID button)
 {
-	OskWindow *osk = dynamic_cast<OskWindow *>(FindWindowById(WindowClass::OnScreenKeyboard, 0));
+	OskWindow *osk = dynamic_cast<OskWindow *>(FindWindowById(WC_OSK, 0));
 	if (osk == nullptr || osk->parent != parent || osk->text_btn != button) return;
 
 	osk->orig_str = osk->qs->text.GetText();
@@ -426,6 +421,6 @@ void UpdateOSKOriginalText(const Window *parent, WidgetID button)
  */
 bool IsOSKOpenedFor(const Window *w, WidgetID button)
 {
-	OskWindow *osk = dynamic_cast<OskWindow *>(FindWindowById(WindowClass::OnScreenKeyboard, 0));
+	OskWindow *osk = dynamic_cast<OskWindow *>(FindWindowById(WC_OSK, 0));
 	return osk != nullptr && osk->parent == w && osk->text_btn == button;
 }

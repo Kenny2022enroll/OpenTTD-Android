@@ -27,7 +27,7 @@ public:
 
 	/**
 	 * Called by YAPF to attach cached or local segment cost data to the given node.
-	 * @return \c true if globally cached data were used or \c false if local data was used.
+	 *  @return true if globally cached data were used or false if local data was used
 	 */
 	inline bool PfNodeCacheFetch(Node &)
 	{
@@ -116,7 +116,7 @@ protected:
 
 	inline CYapfSegmentCostCacheGlobalT() : global_cache(stGetGlobalCache()) {};
 
-	/** @copydoc CYapfBaseT::Yapf */
+	/** to access inherited path finder */
 	inline Tpf &Yapf()
 	{
 		return *static_cast<Tpf *>(this);
@@ -138,8 +138,7 @@ protected:
 public:
 	/**
 	 * Called by YAPF to attach cached or local segment cost data to the given node.
-	 * @param n The node to get the cache for.
-	 * @return \c true if globally cached data were used or \c false if local data was used
+	 *  @return true if globally cached data were used or false if local data was used
 	 */
 	inline bool PfNodeCacheFetch(Node &n)
 	{

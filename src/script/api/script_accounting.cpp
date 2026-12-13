@@ -12,7 +12,7 @@
 
 #include "../../safeguards.h"
 
-Money ScriptAccounting::GetCosts() const
+Money ScriptAccounting::GetCosts()
 {
 	return this->GetDoCommandCosts();
 }

@@ -40,17 +40,11 @@ protected:
 	GlyphEntry *GetGlyphPtr(GlyphID key);
 	GlyphEntry &SetGlyphPtr(GlyphID key, GlyphEntry &&glyph);
 
-	/**
-	 * Load the glyph as a sprite.
-	 * @param key Unique ID of glyph to load.
-	 * @param aa Whether to enable anti-aliasing.
-	 * @return The loaded sprite.
-	 */
 	virtual const Sprite *InternalGetGlyph(GlyphID key, bool aa) = 0;
 
 public:
 	TrueTypeFontCache(FontSize fs, int pixels);
-	~TrueTypeFontCache() override;
+	virtual ~TrueTypeFontCache();
 	int GetFontSize() const override { return this->used_size; }
 	const Sprite *GetGlyph(GlyphID key) override;
 	void ClearFontCache() override;

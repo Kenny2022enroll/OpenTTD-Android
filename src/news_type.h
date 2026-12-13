@@ -15,7 +15,6 @@
 #include "engine_type.h"
 #include "industry_type.h"
 #include "gfx_type.h"
-#include "settings_type.h"
 #include "sound_type.h"
 #include "station_type.h"
 #include "strings_type.h"
@@ -34,9 +33,7 @@ enum class NewsType : uint8_t {
 	AccidentOther, ///< An accident or disaster has occurred
 	CompanyInfo, ///< Company info (new companies, bankruptcy messages)
 	IndustryOpen, ///< Opening of industries
-	IndustryCloseCompany, ///< Closing of industries serviced by local company
-	IndustryCloseOther, ///< Closing of industries serviced by competitor(s)
-	IndustryCloseNobody, ///< Other industry closing
+	IndustryClose, ///< Closing of industries
 	Economy, ///< Economic changes (recession, industry up/dowm)
 	IndustryCompany, ///< Production changes of industry serviced by local company
 	IndustryOther, ///< Production changes of industry serviced by competitor(s)
@@ -62,7 +59,7 @@ enum class AdviceType : uint8_t {
 	VehicleUnprofitable, ///< The vehicle is costing you money.
 	VehicleWaiting, ///< The vehicle is waiting in the depot.
 
-	Invalid, ///< Invalid marker.
+	Invalid
 };
 
 /**
@@ -95,9 +92,16 @@ enum class NewsFlag : uint8_t {
 	Shaded, ///< News item uses shaded colours.
 	VehicleParam0, ///< String param 0 contains a vehicle ID. (special autoreplace behaviour)
 };
-
-/** Bitset of \c NewsFlag elements. */
 using NewsFlags = EnumBitSet<NewsFlag, uint8_t>;
+
+/**
+ * News display options
+ */
+enum class NewsDisplay : uint8_t {
+	Off, ///< Only show a reminder in the status bar
+	Summary, ///< Show ticker
+	Full, ///< Show newspaper
+};
 
 /**
  * Per-NewsType data
@@ -113,7 +117,7 @@ struct NewsTypeData {
 	 * @param age The maximum age for these messages.
 	 * @param sound The sound to play.
 	 */
-	constexpr NewsTypeData(std::string_view name, uint8_t age, SoundFx sound) :
+	NewsTypeData(std::string_view name, uint8_t age, SoundFx sound) :
 		name(name),
 		age(age),
 		sound(sound)
@@ -125,7 +129,6 @@ struct NewsTypeData {
 
 /** Container for any custom data that must be deleted after the news item has reached end-of-life. */
 struct NewsAllocatedData {
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~NewsAllocatedData() = default;
 };
 
@@ -137,7 +140,7 @@ struct NewsItem {
 	TimerGameEconomy::Date economy_date; ///< Economy date of the news item, never shown but used to calculate age
 	NewsType type;                ///< Type of the news
 	AdviceType advice_type; ///< The type of advice, to be able to remove specific advices later on.
-	NewsStyle style; ///< Window style for the news.
+	NewsStyle style; /// Window style for the news.
 	NewsFlags flags;               ///< NewsFlags bits @see NewsFlag
 
 	NewsReference ref1; ///< Reference 1 to some object: Used for a possible viewport, scrolling after clicking on the news, and for deleting the news when the object is deleted.

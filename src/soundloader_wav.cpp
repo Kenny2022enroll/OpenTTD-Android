@@ -8,7 +8,6 @@
 /** @file soundloader_wav.cpp Loading of wav sounds. */
 
 #include "stdafx.h"
-#include "core/label_type.hpp"
 #include "core/math_func.hpp"
 #include "debug.h"
 #include "random_access_file_type.h"
@@ -16,20 +15,6 @@
 #include "soundloader_type.h"
 
 #include "safeguards.h"
-
-using WavTag = Label<struct WavTagTag>; ///< Label for different tags in the file
-
-/**
- * Read a \c WavTag from the file.
- * @param file The file to read from.
- * @return The read \c WavTag.
- */
-WavTag ReadWavTag(RandomAccessFile &file)
-{
-	WavTag tag;
-	file.ReadBlock(tag.data(), tag.size());
-	return tag;
-}
 
 /** Wav file (RIFF/WAVE) sound loader. */
 class SoundLoader_Wav : public SoundLoader {
@@ -43,25 +28,25 @@ public:
 		RandomAccessFile &file = *sound.file;
 
 		/* Check RIFF/WAVE header. */
-		if (ReadWavTag(file) != WavTag{"RIFF"}) return false;
+		if (file.ReadDword() != std::byteswap<uint32_t>('RIFF')) return false;
 		file.ReadDword(); // Skip data size
-		if (ReadWavTag(file) != WavTag{"WAVE"}) return false;
+		if (file.ReadDword() != std::byteswap<uint32_t>('WAVE')) return false;
 
 		/* Read riff tags */
 		for (;;) {
-			WavTag tag = ReadWavTag(file);
+			uint32_t tag = file.ReadDword();
 			uint32_t size = file.ReadDword();
 
-			if (tag == WavTag{"fmt "}) {
+			if (tag == std::byteswap<uint32_t>('fmt ')) {
 				uint16_t format = file.ReadWord();
 				if (format != 1) {
-					Debug(Facility::Grf, Severity::Critical, "SoundLoader_Wav: Unsupported format {}, expected 1 (uncompressed PCM).", format);
+					Debug(grf, 0, "SoundLoader_Wav: Unsupported format {}, expected 1 (uncompressed PCM).", format);
 					return false;
 				}
 
 				sound.channels = file.ReadWord();
 				if (sound.channels != 1) {
-					Debug(Facility::Grf, Severity::Critical, "SoundLoader_Wav: Unsupported channels {}, expected 1.", sound.channels);
+					Debug(grf, 0, "SoundLoader_Wav: Unsupported channels {}, expected 1.", sound.channels);
 					return false;
 				}
 
@@ -73,17 +58,17 @@ public:
 
 				sound.bits_per_sample = file.ReadWord();
 				if (sound.bits_per_sample != 8 && sound.bits_per_sample != 16) {
-					Debug(Facility::Grf, Severity::Critical, "SoundLoader_Wav: Unsupported bits_per_sample {}, expected 8 or 16.", sound.bits_per_sample);
+					Debug(grf, 0, "SoundLoader_Wav: Unsupported bits_per_sample {}, expected 8 or 16.", sound.bits_per_sample);
 					return false;
 				}
 
 				/* We've read 16 bytes of this chunk, we can skip anything extra. */
 				size -= 16;
-			} else if (tag == WavTag{"data"}) {
+			} else if (tag == std::byteswap<uint32_t>('data')) {
 				uint align = sound.channels * sound.bits_per_sample / 8;
 				if (Align(size, align) != size) {
 					/* Ensure length is aligned correctly for channels and BPS. */
-					Debug(Facility::Grf, Severity::Critical, "SoundLoader_Wav: Unexpected end of stream.");
+					Debug(grf, 0, "SoundLoader_Wav: Unexpected end of stream.");
 					return false;
 				}
 

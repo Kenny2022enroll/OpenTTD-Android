@@ -11,8 +11,8 @@ android {
         applicationId = 'org.openttd.android'
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = '20261210-master-android-prototype'
+        versionCode = 153
+        versionName = '15.3-android'
     }
 
     sourceSets.main {
@@ -42,7 +42,7 @@ android {
 tasks.register('prepareOpenTtdAssets') {
     def outputDir = layout.projectDirectory.dir('src/main/assets/openttd')
     def abi = providers.gradleProperty('openttdAbi').orElse('arm64-v8a').get()
-    def buildDirName = abi == 'x86_64' ? 'build-android-x86_64' : 'build-android-arm64'
+    def buildDirName = abi == 'x86_64' ? 'build-android-x86_64-15' : 'build-android-arm64-15'
     def generatedDir = rootProject.layout.projectDirectory.dir("../../${buildDirName}")
     def sourceRoot = rootProject.layout.projectDirectory.dir('..')
 

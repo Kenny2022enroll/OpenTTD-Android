@@ -59,7 +59,7 @@ TrueTypeFontCache::GlyphEntry &TrueTypeFontCache::SetGlyphPtr(GlyphID key, Glyph
 
 bool TrueTypeFontCache::GetDrawGlyphShadow()
 {
-	return this->fs == FontSize::Normal && GetFontAAState();
+	return this->fs == FS_NORMAL && GetFontAAState();
 }
 
 uint TrueTypeFontCache::GetGlyphWidth(GlyphID key)

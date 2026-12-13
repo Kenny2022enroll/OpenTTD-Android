@@ -82,24 +82,24 @@ AirportMovingData RotateAirportMovingData(const AirportMovingData *orig, Directi
 {
 	AirportMovingData amd;
 	amd.flags = orig->flags;
-	amd.direction = ChangeDir(orig->direction, static_cast<DirDiff>(rotation));
+	amd.direction = ChangeDir(orig->direction, (DirDiff)rotation);
 	switch (rotation) {
-		case Direction::N:
+		case DIR_N:
 			amd.x = orig->x;
 			amd.y = orig->y;
 			break;
 
-		case Direction::E:
+		case DIR_E:
 			amd.x = orig->y;
 			amd.y = num_tiles_y * TILE_SIZE - orig->x - 1;
 			break;
 
-		case Direction::S:
+		case DIR_S:
 			amd.x = num_tiles_x * TILE_SIZE - orig->x - 1;
 			amd.y = num_tiles_y * TILE_SIZE - orig->y - 1;
 			break;
 
-		case Direction::W:
+		case DIR_W:
 			amd.x = num_tiles_x * TILE_SIZE - orig->y - 1;
 			amd.y = orig->x;
 			break;
@@ -134,8 +134,6 @@ AirportFTAClass::AirportFTAClass(
  * Get the number of elements of a source Airport state automata
  * Since it is actually just a big array of AirportFTA types, we only
  * know one element from the other by differing 'position' identifiers
- * @param apFA The state machine builder.
- * @return The number of elements.
  */
 static uint16_t AirportGetNofElements(const AirportFTAbuildup *apFA)
 {

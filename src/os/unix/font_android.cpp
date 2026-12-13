@@ -15,6 +15,7 @@
 #include "font_unix.h"
 
 #include <algorithm>
+#include <cctype>
 #include <dirent.h>
 #include <string>
 #include <vector>
@@ -56,7 +57,7 @@ int FontPriority(const std::string &name)
  * Search Android's read-only font directories for a face covering all missing glyphs.
  * FreeType can open TTC collections; index 0 is sufficient for the common CJK fonts.
  */
-bool AndroidFindFallbackFont(const std::string &language_isocode, MissingGlyphSearcher *callback)
+bool AndroidFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback)
 {
 	std::vector<std::string> fonts;
 
@@ -75,14 +76,24 @@ bool AndroidFindFallbackFont(const std::string &language_isocode, MissingGlyphSe
 		return FontPriority(a.substr(a.find_last_of('/') + 1)) < FontPriority(b.substr(b.find_last_of('/') + 1));
 	});
 
-	Debug(Facility::Fontcache, Severity::Info, "Android font fallback: {} candidate(s) for {}", fonts.size(), language_isocode);
+	Debug(fontcache, 2, "Android font fallback: {} candidate(s) for {}", fonts.size(), language_isocode);
 
 	for (const std::string &path : fonts) {
-		if (!FontCache::TryFallback(callback->missing_fontsizes, callback->required_glyphs, path)) continue;
+		/* Android's CJK collections use multiple faces. Try the common faces
+		 * as well as index 0 so simplified Chinese does not end up with a
+		 * Japanese-specific glyph shape. */
+		const int indices[] = {0, 1, 2, 3, 4};
+		for (int index : indices) {
+			callback->SetFontNames(settings, path, &index);
+			bool missing = callback->FindMissingGlyphs();
+			Debug(fontcache, 2, "Font \"{}\" index {} misses{} glyphs", path, index, missing ? "" : " no");
+			if (missing) continue;
 
-		Debug(Facility::Fontcache, Severity::Warning, "Using Android fallback font: {}", path);
-		FontCache::AddFallback(callback->missing_fontsizes, path);
-		return true;
+			Debug(fontcache, 1, "Using Android fallback font: {} index {}", path, index);
+			callback->SetFontNames(settings, path, &index);
+			FontCache::LoadFontCaches(callback->Monospace() ? FontSizes{FS_MONO} : FONTSIZES_REQUIRED);
+			return true;
+		}
 	}
 
 	return false;

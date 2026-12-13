@@ -24,27 +24,27 @@
  */
 static ChangeInfoResult CanalChangeInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
-	if (last > to_underlying(CanalFeature::End)) {
-		GrfMsg(Severity::Error, "CanalChangeInfo: Canal feature 0x{:02X} is invalid, max {}, ignoring", last, CanalFeature::End);
-		return ChangeInfoResult::InvalidId;
+	if (last > CF_END) {
+		GrfMsg(1, "CanalChangeInfo: Canal feature 0x{:02X} is invalid, max {}, ignoring", last, CF_END);
+		return CIR_INVALID_ID;
 	}
 
 	for (uint id = first; id < last; ++id) {
-		CanalProperties *cp = &_cur_gps.grffile->canal_local_properties[static_cast<CanalFeature>(id)];
+		CanalProperties *cp = &_cur_gps.grffile->canal_local_properties[id];
 
 		switch (prop) {
 			case 0x08:
-				cp->callback_mask = CanalCallbackMasks{buf.ReadByte()};
+				cp->callback_mask = static_cast<CanalCallbackMasks>(buf.ReadByte());
 				break;
 
 			case 0x09:
-				cp->flags = CanalFeatureFlags{buf.ReadByte()};
+				cp->flags = buf.ReadByte();
 				break;
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -52,7 +52,5 @@ static ChangeInfoResult CanalChangeInfo(uint first, uint last, int prop, ByteRea
 	return ret;
 }
 
-/** @copybrief GrfChangeInfoHandler::Reserve @return Always ChangeInfoResult::Unhandled. */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Canals>::Reserve(uint, uint, int, ByteReader &) { return ChangeInfoResult::Unhandled; }
-/** @copydoc GrfChangeInfoHandler::Activation */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::Canals>::Activation(uint first, uint last, int prop, ByteReader &buf) { return CanalChangeInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CANALS>::Reserve(uint, uint, int, ByteReader &) { return CIR_UNHANDLED; }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CANALS>::Activation(uint first, uint last, int prop, ByteReader &buf) { return CanalChangeInfo(first, last, prop, buf); }

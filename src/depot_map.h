@@ -15,24 +15,21 @@
 
 /**
  * Check if a tile is a depot and it is a depot of the given type.
- * @param tile The tile to check.
- * @param type The type of transport.
- * @return \c true iff the given tile is a depot for the given transport type.
  */
 inline bool IsDepotTypeTile(Tile tile, TransportType type)
 {
 	switch (type) {
 		default: NOT_REACHED();
-		case TransportType::Rail:
+		case TRANSPORT_RAIL:
 			return IsRailDepotTile(tile);
 
-		case TransportType::Road:
+		case TRANSPORT_ROAD:
 			return IsRoadDepotTile(tile);
 
-		case TransportType::Water:
+		case TRANSPORT_WATER:
 			return IsShipDepotTile(tile);
 
-		case TransportType::Air:
+		case TRANSPORT_AIR:
 			return IsHangarTile(tile);
 	}
 }
@@ -82,10 +79,10 @@ inline VehicleType GetDepotVehicleType(Tile t)
 {
 	switch (GetTileType(t)) {
 		default: NOT_REACHED();
-		case TileType::Railway: return VehicleType::Train;
-		case TileType::Road: return VehicleType::Road;
-		case TileType::Water: return VehicleType::Ship;
-		case TileType::Station: return VehicleType::Aircraft;
+		case MP_RAILWAY: return VEH_TRAIN;
+		case MP_ROAD:    return VEH_ROAD;
+		case MP_WATER:   return VEH_SHIP;
+		case MP_STATION: return VEH_AIRCRAFT;
 	}
 }
 

@@ -10,8 +10,9 @@
 #ifndef GAME_HPP
 #define GAME_HPP
 
-#include "../script/api/script_event.hpp"
 #include "game_scanner.hpp"
+
+#include "../script/api/script_event_types.hpp"
 
 /**
  * Main Game class. Contains all functions needed to start, stop, save and load Game Scripts.
@@ -35,7 +36,6 @@ public:
 
 	/**
 	 * Uninitialize the Game system.
-	 * @param keepConfig Should we keep GameConfigs, or can we free that memory?
 	 */
 	static void Uninitialize(bool keepConfig);
 
@@ -60,27 +60,16 @@ public:
 	static bool IsPaused();
 
 	/**
-	 * Queue a new event for the game script.
-	 * @param event The event.
+	 * Queue a new event for a Game Script.
 	 */
 	static void NewEvent(class ScriptEvent *event);
 
 	/**
 	 * Get the current GameInfo.
-	 * @return The info, or nullptr when there is no Game script.
 	 */
 	static class GameInfo *GetInfo() { return Game::info; }
 
-	/**
-	 * Rescans all searchpaths for available Game scripts. If a used Game script is no longer
-	 * found it is removed from the config.
-	 */
 	static void Rescan();
-
-	/**
-	 * Reset all GameConfigs, and make them reload their GameInfo.
-	 * If the GameInfo could no longer be found, an error is reported to the user.
-	 */
 	static void ResetConfig();
 
 	/**
@@ -88,22 +77,21 @@ public:
 	 */
 	static void Save();
 
-	/** @copydoc ScriptScanner::GetConsoleList */
+	/** Wrapper function for GameScanner::GetConsoleList */
 	static void GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only);
-	/** @copydoc ScriptScanner::GetConsoleList */
-	static void GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only);
-	/** @copydoc ScriptScanner::GetInfoList */
+	/** Wrapper function for GameScanner::GetConsoleLibraryList */
+	static void GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator);
+	/** Wrapper function for GameScanner::GetInfoList */
 	static const ScriptInfoList *GetInfoList();
-	/** @copydoc ScriptScanner::GetUniqueInfoList */
+	/** Wrapper function for GameScanner::GetUniqueInfoList */
 	static const ScriptInfoList *GetUniqueInfoList();
-	/** @copydoc ScriptConfig::FindInfo */
+	/** Wrapper function for GameScannerInfo::FindInfo */
 	static class GameInfo *FindInfo(const std::string &name, int version, bool force_exact_match);
-	/** @copydoc ScriptInstance::FindLibrary */
+	/** Wrapper function for GameScanner::FindLibrary */
 	static class GameLibrary *FindLibrary(const std::string &library, int version);
 
 	/**
 	 * Get the current active instance.
-	 * @return The current Game script instance.
 	 */
 	static class GameInstance *GetInstance() { return Game::instance.get(); }
 

@@ -7,21 +7,23 @@
 #
 # Optional:
 #   OPENTTD_ANDROID_ABI=arm64-v8a|x86_64|both (default: arm64-v8a)
-#   SDL3_SOURCE_DIR=/path/to/SDL (default: ../../SDL next to this repository)
+#   SDL2_SOURCE_DIR=/path/to/SDL2 (default: ../../SDL2 next to this repository)
 #   FREETYPE_SOURCE_DIR=/path/to/freetype (optional; default: ../../freetype)
 #   LIBLZMA_SOURCE_DIR=/path/to/xz (optional; needed to load network maps from
 #     servers that compress them with lzma)
-#   HOST_BUILD_DIR=/path/to/host-tools (default: ../build-host)
+#   OPENTTD_REVISION_OVERRIDE=15.3 (match official desktop servers)
+#   HOST_BUILD_DIR=/path/to/host-tools (default: ../build-host-15)
 set -euo pipefail
 
 ANDROID_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd "${ANDROID_DIR}/.." && pwd)"
 WORKSPACE_DIR="$(cd "${SOURCE_DIR}/.." && pwd)"
 ABI="${OPENTTD_ANDROID_ABI:-arm64-v8a}"
-SDL3_SOURCE_DIR="${SDL3_SOURCE_DIR:-${WORKSPACE_DIR}/SDL}"
+SDL2_SOURCE_DIR="${SDL2_SOURCE_DIR:-${WORKSPACE_DIR}/SDL2}"
 FREETYPE_SOURCE_DIR="${FREETYPE_SOURCE_DIR:-${WORKSPACE_DIR}/freetype}"
 LIBLZMA_SOURCE_DIR="${LIBLZMA_SOURCE_DIR:-${WORKSPACE_DIR}/xz}"
-HOST_BUILD_DIR="${HOST_BUILD_DIR:-${WORKSPACE_DIR}/build-host}"
+REVISION_OVERRIDE="${OPENTTD_REVISION_OVERRIDE:-15.3}"
+HOST_BUILD_DIR="${HOST_BUILD_DIR:-${WORKSPACE_DIR}/build-host-15}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 NDK="${SDK}/ndk/28.2.13676358"
 CMAKE_TOOLCHAIN="${NDK}/build/cmake/android.toolchain.cmake"
@@ -35,11 +37,11 @@ fi
 # OpenTTD refuses network games unless both sides report the same revision, and a
 # dirty working tree adds a "modified" marker to the revision. Warning about it
 # here saves a lot of confusion when testing multiplayer against a Mac or PC.
-if command -v git >/dev/null 2>&1 && git -C "${SOURCE_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
+if [[ -z "${OPENTTD_REVISION_OVERRIDE:-}" ]] && command -v git >/dev/null 2>&1 && git -C "${SOURCE_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
     if ! git -C "${SOURCE_DIR}" diff --quiet HEAD -- 2>/dev/null; then
         echo "WARNING: ${SOURCE_DIR} has uncommitted changes." >&2
         echo "         This build reports a modified revision and cannot join servers" >&2
-        echo "         built from clean source." >&2
+        echo "         built from clean source. The default 15.3 override avoids this." >&2
     fi
 fi
 
@@ -58,7 +60,7 @@ build_abi() {
         *) echo "Unsupported ABI: ${android_abi}" >&2; return 1 ;;
     esac
 
-    local build_dir="${WORKSPACE_DIR}/${build_name}"
+    local build_dir="${WORKSPACE_DIR}/${build_name}-15"
 
     # Network games send the map as a savegame, and servers pick the best
     # available compression for that. Desktop builds have liblzma, so without it
@@ -90,7 +92,8 @@ build_abi() {
         -DANDROID_PLATFORM=android-24 \
         -DANDROID_STL=c++_static \
         -DHOST_BINARY_DIR="${HOST_BUILD_DIR}" \
-        -DANDROID_SDL_SOURCE_DIR="${SDL3_SOURCE_DIR}" \
+        -DANDROID_SDL2_SOURCE_DIR="${SDL2_SOURCE_DIR}" \
+        -DOPENTTD_REVISION_OVERRIDE="${REVISION_OVERRIDE}" \
         -DANDROID_FREETYPE_SOURCE_DIR="${FREETYPE_SOURCE_DIR}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DOPTION_USE_ASSERTS=OFF \
@@ -101,7 +104,7 @@ build_abi() {
     local jni_dir="${ANDROID_DIR}/app/src/main/jniLibs/${android_abi}"
     mkdir -p "${jni_dir}"
     "${STRIP}" --strip-debug -o "${jni_dir}/libmain.so" "${build_dir}/libmain.so"
-    "${STRIP}" --strip-debug -o "${jni_dir}/libSDL3.so" "${build_dir}/sdl3/libSDL3.so"
+    "${STRIP}" --strip-debug -o "${jni_dir}/libSDL2.so" "${build_dir}/sdl2/libSDL2.so"
     echo "Built ${android_abi} -> ${jni_dir}"
 }
 

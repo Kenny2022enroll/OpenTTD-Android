@@ -33,8 +33,6 @@ enum class WaterTileType : uint8_t {
 	Coast = 1, ///< Coast.
 	Lock = 2, ///< Water lock.
 	Depot = 3, ///< Water Depot.
-	ClearRocks = 4, ///< Rocks on water.
-	CoastRocks = 5, ///< Rocks on coast.
 };
 
 /** classes of water (for #WaterTileType::Clear water tile type). */
@@ -60,7 +58,7 @@ inline bool IsValidWaterClass(WaterClass wc)
 enum class DepotPart : uint8_t {
 	North = 0, ///< Northern part of a depot.
 	South = 1, ///< Southern part of a depot.
-	End, ///< End marker.
+	End,
 };
 
 /** Sections of the water lock. */
@@ -68,9 +66,9 @@ enum class LockPart : uint8_t {
 	Middle = 0, ///< Middle part of a lock.
 	Lower = 1, ///< Lower part of a lock.
 	Upper = 2, ///< Upper part of a lock.
-	End, ///< End marker.
+	End,
 };
-DECLARE_INCREMENT_DECREMENT_OPERATORS(LockPart)
+DECLARE_INCREMENT_DECREMENT_OPERATORS(LockPart);
 
 bool IsPossibleDockingTile(Tile t);
 
@@ -81,7 +79,7 @@ bool IsPossibleDockingTile(Tile t);
  */
 inline WaterTileType GetWaterTileType(Tile t)
 {
-	assert(IsTileType(t, TileType::Water));
+	assert(IsTileType(t, MP_WATER));
 	return static_cast<WaterTileType>(GB(t.m5(), WBL_TYPE_BEGIN, WBL_TYPE_COUNT));
 }
 
@@ -92,7 +90,7 @@ inline WaterTileType GetWaterTileType(Tile t)
  */
 inline void SetWaterTileType(Tile t, WaterTileType type)
 {
-	assert(IsTileType(t, TileType::Water));
+	assert(IsTileType(t, MP_WATER));
 	SB(t.m5(), WBL_TYPE_BEGIN, WBL_TYPE_COUNT, to_underlying(type));
 }
 
@@ -104,13 +102,13 @@ inline void SetWaterTileType(Tile t, WaterTileType type)
  */
 inline bool HasTileWaterClass(Tile t)
 {
-	return IsTileType(t, TileType::Water) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::Industry) || IsTileType(t, TileType::Object) || IsTileType(t, TileType::Trees);
+	return IsTileType(t, MP_WATER) || IsTileType(t, MP_STATION) || IsTileType(t, MP_INDUSTRY) || IsTileType(t, MP_OBJECT) || IsTileType(t, MP_TREES);
 }
 
 /**
  * Get the water class at a tile.
  * @param t Water tile to query.
- * @pre IsTileType(t, TileType::Water) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::Industry) || IsTileType(t, TileType::Object)
+ * @pre IsTileType(t, MP_WATER) || IsTileType(t, MP_STATION) || IsTileType(t, MP_INDUSTRY) || IsTileType(t, MP_OBJECT)
  * @return Water class at the tile.
  */
 inline WaterClass GetWaterClass(Tile t)
@@ -123,7 +121,7 @@ inline WaterClass GetWaterClass(Tile t)
  * Set the water class at a tile.
  * @param t  Water tile to change.
  * @param wc New water class.
- * @pre IsTileType(t, TileType::Water) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::Industry) || IsTileType(t, TileType::Object)
+ * @pre IsTileType(t, MP_WATER) || IsTileType(t, MP_STATION) || IsTileType(t, MP_INDUSTRY) || IsTileType(t, MP_OBJECT)
  */
 inline void SetWaterClass(Tile t, WaterClass wc)
 {
@@ -134,7 +132,7 @@ inline void SetWaterClass(Tile t, WaterClass wc)
 /**
  * Tests if the tile was built on water.
  * @param t the tile to check
- * @pre IsTileType(t, TileType::Water) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::Industry) || IsTileType(t, TileType::Object)
+ * @pre IsTileType(t, MP_WATER) || IsTileType(t, MP_STATION) || IsTileType(t, MP_INDUSTRY) || IsTileType(t, MP_OBJECT)
  * @return true iff on water
  */
 inline bool IsTileOnWater(Tile t)
@@ -146,7 +144,7 @@ inline bool IsTileOnWater(Tile t)
  * Is it a plain water tile?
  * @param t Water tile to query.
  * @return \c true if any type of clear water like ocean, river, or canal.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsWater(Tile t)
 {
@@ -157,7 +155,7 @@ inline bool IsWater(Tile t)
  * Is it a sea water tile?
  * @param t Water tile to query.
  * @return \c true if it is a sea water tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsSea(Tile t)
 {
@@ -168,7 +166,7 @@ inline bool IsSea(Tile t)
  * Is it a canal tile?
  * @param t Water tile to query.
  * @return \c true if it is a canal tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsCanal(Tile t)
 {
@@ -179,7 +177,7 @@ inline bool IsCanal(Tile t)
  * Is it a river water tile?
  * @param t Water tile to query.
  * @return \c true if it is a river water tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsRiver(Tile t)
 {
@@ -193,19 +191,18 @@ inline bool IsRiver(Tile t)
  */
 inline bool IsWaterTile(Tile t)
 {
-	return IsTileType(t, TileType::Water) && IsWater(t);
+	return IsTileType(t, MP_WATER) && IsWater(t);
 }
 
 /**
  * Is it a coast tile?
  * @param t Water tile to query.
- * @return \c true if it is a coast or rocky coast tile.
- * @pre IsTileType(t, TileType::Water)
+ * @return \c true if it is a sea water tile.
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsCoast(Tile t)
 {
-	WaterTileType wtt = GetWaterTileType(t);
-	return wtt == WaterTileType::Coast || wtt == WaterTileType::CoastRocks;
+	return GetWaterTileType(t) == WaterTileType::Coast;
 }
 
 /**
@@ -215,14 +212,14 @@ inline bool IsCoast(Tile t)
  */
 inline bool IsCoastTile(Tile t)
 {
-	return (IsTileType(t, TileType::Water) && IsCoast(t)) || (IsTileType(t, TileType::Trees) && GetWaterClass(t) != WaterClass::Invalid);
+	return (IsTileType(t, MP_WATER) && IsCoast(t)) || (IsTileType(t, MP_TREES) && GetWaterClass(t) != WaterClass::Invalid);
 }
 
 /**
  * Is it a water tile with a ship depot on it?
  * @param t Water tile to query.
  * @return \c true if it is a ship depot tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsShipDepot(Tile t)
 {
@@ -236,7 +233,7 @@ inline bool IsShipDepot(Tile t)
  */
 inline bool IsShipDepotTile(Tile t)
 {
-	return IsTileType(t, TileType::Water) && IsShipDepot(t);
+	return IsTileType(t, MP_WATER) && IsShipDepot(t);
 }
 
 /**
@@ -248,7 +245,7 @@ inline bool IsShipDepotTile(Tile t)
 inline Axis GetShipDepotAxis(Tile t)
 {
 	assert(IsShipDepotTile(t));
-	return static_cast<Axis>(GB(t.m5(), WBL_DEPOT_AXIS, 1));
+	return (Axis)GB(t.m5(), WBL_DEPOT_AXIS, 1);
 }
 
 /**
@@ -303,7 +300,7 @@ inline TileIndex GetShipDepotNorthTile(Tile t)
  * Is there a lock on a given water tile?
  * @param t Water tile to query.
  * @return \c true if it is a water lock tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline bool IsLock(Tile t)
 {
@@ -314,19 +311,19 @@ inline bool IsLock(Tile t)
  * Get the direction of the water lock.
  * @param t Water tile to query.
  * @return Direction of the lock.
- * @pre IsTileType(t, TileType::Water) && IsLock(t)
+ * @pre IsTileType(t, MP_WATER) && IsLock(t)
  */
 inline DiagDirection GetLockDirection(Tile t)
 {
 	assert(IsLock(t));
-	return static_cast<DiagDirection>(GB(t.m5(), WBL_LOCK_ORIENT_BEGIN, WBL_LOCK_ORIENT_COUNT));
+	return (DiagDirection)GB(t.m5(), WBL_LOCK_ORIENT_BEGIN, WBL_LOCK_ORIENT_COUNT);
 }
 
 /**
  * Get the part of a lock.
  * @param t Water tile to query.
  * @return The part.
- * @pre IsTileType(t, TileType::Water) && IsLock(t)
+ * @pre IsTileType(t, MP_WATER) && IsLock(t)
  */
 inline LockPart GetLockPart(Tile t)
 {
@@ -338,18 +335,17 @@ inline LockPart GetLockPart(Tile t)
  * Get the random bits of the water tile.
  * @param t Water tile to query.
  * @return Random bits of the tile.
- * @pre IsTileType(t, TileType::Water)
+ * @pre IsTileType(t, MP_WATER)
  */
 inline uint8_t GetWaterTileRandomBits(Tile t)
 {
-	assert(IsTileType(t, TileType::Water));
+	assert(IsTileType(t, MP_WATER));
 	return t.m4();
 }
 
 /**
  * Checks whether the tile has water at the ground.
  * That is, it is either some plain water tile, or a object/industry/station/... with water under it.
- * @param t The tile to query.
  * @return true iff the tile has water at the ground.
  * @note Coast tiles are not considered waterish, even if there is water on a halftile.
  */
@@ -366,29 +362,27 @@ inline bool HasTileWaterGround(Tile t)
  */
 inline void SetDockingTile(Tile t, bool b)
 {
-	assert(IsTileType(t, TileType::Water) || IsTileType(t, TileType::Railway) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::TunnelBridge));
+	assert(IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE));
 	AssignBit(t.m1(), 7, b);
 }
 
 /**
  * Checks whether the tile is marked as a dockling tile.
- * @param t The tile to query.
  * @return true iff the tile is marked as a docking tile.
  */
 inline bool IsDockingTile(Tile t)
 {
-	return (IsTileType(t, TileType::Water) || IsTileType(t, TileType::Railway) || IsTileType(t, TileType::Station) || IsTileType(t, TileType::TunnelBridge)) && HasBit(t.m1(), 7);
+	return (IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE)) && HasBit(t.m1(), 7);
 }
 
 
 /**
  * Helper function to make a coast tile.
  * @param t The tile to change into water
- * @param rocks Whether the tile should have rocks on.
  */
-inline void MakeShore(Tile t, bool rocks = false)
+inline void MakeShore(Tile t)
 {
-	SetTileType(t, TileType::Water);
+	SetTileType(t, MP_WATER);
 	SetTileOwner(t, OWNER_WATER);
 	SetWaterClass(t, WaterClass::Sea);
 	SetDockingTile(t, false);
@@ -396,7 +390,7 @@ inline void MakeShore(Tile t, bool rocks = false)
 	t.m3() = 0;
 	t.m4() = 0;
 	t.m5() = 0;
-	SetWaterTileType(t, rocks ? WaterTileType::CoastRocks : WaterTileType::Coast);
+	SetWaterTileType(t, WaterTileType::Coast);
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
@@ -408,11 +402,10 @@ inline void MakeShore(Tile t, bool rocks = false)
  * @param o The owner of the water
  * @param wc The class of water the tile has to be
  * @param random_bits Eventual random bits to be set for this tile
- * @param rocks Whether the tile should have rocks on.
  */
-inline void MakeWater(Tile t, Owner o, WaterClass wc, uint8_t random_bits, bool rocks = false)
+inline void MakeWater(Tile t, Owner o, WaterClass wc, uint8_t random_bits)
 {
-	SetTileType(t, TileType::Water);
+	SetTileType(t, MP_WATER);
 	SetTileOwner(t, o);
 	SetWaterClass(t, wc);
 	SetDockingTile(t, false);
@@ -420,7 +413,7 @@ inline void MakeWater(Tile t, Owner o, WaterClass wc, uint8_t random_bits, bool 
 	t.m3() = 0;
 	t.m4() = random_bits;
 	t.m5() = 0;
-	SetWaterTileType(t, rocks ? WaterTileType::ClearRocks : WaterTileType::Clear);
+	SetWaterTileType(t, WaterTileType::Clear);
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
@@ -429,11 +422,10 @@ inline void MakeWater(Tile t, Owner o, WaterClass wc, uint8_t random_bits, bool 
 /**
  * Make a sea tile.
  * @param t The tile to change into sea
- * @param rocks Whether the tile should have rocks on.
  */
-inline void MakeSea(Tile t, bool rocks = false)
+inline void MakeSea(Tile t)
 {
-	MakeWater(t, OWNER_WATER, WaterClass::Sea, 0, rocks);
+	MakeWater(t, OWNER_WATER, WaterClass::Sea, 0);
 }
 
 /**
@@ -469,14 +461,14 @@ inline void MakeCanal(Tile t, Owner o, uint8_t random_bits)
  */
 inline void MakeShipDepot(Tile t, Owner o, DepotID did, DepotPart part, Axis a, WaterClass original_water_class)
 {
-	SetTileType(t, TileType::Water);
+	SetTileType(t, MP_WATER);
 	SetTileOwner(t, o);
 	SetWaterClass(t, original_water_class);
 	SetDockingTile(t, false);
 	t.m2() = did.base();
 	t.m3() = 0;
 	t.m4() = 0;
-	t.m5() = to_underlying(part) << WBL_DEPOT_PART | to_underlying(a) << WBL_DEPOT_AXIS;
+	t.m5() = to_underlying(part) << WBL_DEPOT_PART | a << WBL_DEPOT_AXIS;
 	SetWaterTileType(t, WaterTileType::Depot);
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
@@ -494,14 +486,14 @@ inline void MakeShipDepot(Tile t, Owner o, DepotID did, DepotPart part, Axis a, 
  */
 inline void MakeLockTile(Tile t, Owner o, LockPart part, DiagDirection dir, WaterClass original_water_class)
 {
-	SetTileType(t, TileType::Water);
+	SetTileType(t, MP_WATER);
 	SetTileOwner(t, o);
 	SetWaterClass(t, original_water_class);
 	SetDockingTile(t, false);
 	t.m2() = 0;
 	t.m3() = 0;
 	t.m4() = 0;
-	t.m5() = to_underlying(part) << WBL_LOCK_PART_BEGIN | to_underlying(dir) << WBL_LOCK_ORIENT_BEGIN;
+	t.m5() = to_underlying(part) << WBL_LOCK_PART_BEGIN | dir << WBL_LOCK_ORIENT_BEGIN;
 	SetWaterTileType(t, WaterTileType::Lock);
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
@@ -537,17 +529,16 @@ inline void MakeLock(Tile t, Owner o, DiagDirection d, WaterClass wc_lower, Wate
  */
 inline void SetNonFloodingWaterTile(Tile t, bool b)
 {
-	assert(IsTileType(t, TileType::Water));
+	assert(IsTileType(t, MP_WATER));
 	AssignBit(t.m3(), 0, b);
 }
 /**
  * Checks whether the tile is marked as a non-flooding water tile.
- * @param t The tile to query.
  * @return true iff the tile is marked as a non-flooding water tile.
  */
 inline bool IsNonFloodingWaterTile(Tile t)
 {
-	assert(IsTileType(t, TileType::Water));
+	assert(IsTileType(t, MP_WATER));
 	return HasBit(t.m3(), 0);
 }
 

@@ -5,16 +5,25 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file sdl3_default_v.cpp Implementation of the default backend for SDL3 video driver. */
+/** @file sdl2_default_v.cpp Implementation of the default backend for SDL2 video driver. */
 
 #include "../stdafx.h"
+#include "../openttd.h"
 #include "../error_func.h"
 #include "../gfx_func.h"
+#include "../rev.h"
 #include "../blitter/factory.hpp"
+#include "../network/network.h"
+#include "../thread.h"
+#include "../progress.h"
 #include "../core/geometry_func.hpp"
+#include "../fileio_func.h"
 #include "../framerate_type.h"
-#include "sdl3_default_v.h"
-#include <SDL3/SDL_video.h>
+#include "../window_func.h"
+#include "sdl2_default_v.h"
+#include <SDL.h>
+#include <mutex>
+#include <condition_variable>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
 #	include <emscripten/html5.h>
@@ -22,16 +31,13 @@
 
 #include "../safeguards.h"
 
-static FVideoDriver_SDL_Default iFVideoDriver_SDL_Default; ///< The default, non-GL, SDL video driver.
+static FVideoDriver_SDL_Default iFVideoDriver_SDL_Default;
 
-static SDL_Surface *_sdl_surface; ///< The surface to draw on/to.
-static SDL_Surface *_sdl_rgb_surface; ///< Optional surface to use for blitting all changes at once.
-static SDL_Surface *_sdl_real_surface; ///< The actual surface of the screen.
-static SDL_Palette *_sdl_palette; ///< The palette mapping.
+static SDL_Surface *_sdl_surface;
+static SDL_Surface *_sdl_rgb_surface;
+static SDL_Surface *_sdl_real_surface;
+static SDL_Palette *_sdl_palette;
 
-/**
- * Update the dirty palette colours.
- */
 void VideoDriver_SDL_Default::UpdatePalette()
 {
 	SDL_Color pal[256];
@@ -47,14 +53,11 @@ void VideoDriver_SDL_Default::UpdatePalette()
 	SDL_SetSurfacePalette(_sdl_surface, _sdl_palette);
 }
 
-/**
- * Allocate and configure the palette.
- */
 void VideoDriver_SDL_Default::MakePalette()
 {
 	if (_sdl_palette == nullptr) {
-		_sdl_palette = SDL_CreatePalette(256);
-		if (_sdl_palette == nullptr) UserError("SDL3: Couldn't allocate palette: {}", SDL_GetError());
+		_sdl_palette = SDL_AllocPalette(256);
+		if (_sdl_palette == nullptr) UserError("SDL2: Couldn't allocate palette: {}", SDL_GetError());
 	}
 
 	CopyPalette(this->local_palette, true);
@@ -87,7 +90,7 @@ void VideoDriver_SDL_Default::MakePalette()
 
 void VideoDriver_SDL_Default::Paint()
 {
-	PerformanceMeasurer framerate(PerformanceElement::Video);
+	PerformanceMeasurer framerate(PFE_VIDEO);
 
 	if (IsEmptyRect(this->dirty_rect) && this->local_palette.count_dirty == 0) return;
 
@@ -128,19 +131,19 @@ bool VideoDriver_SDL_Default::AllocateBackingStore(int w, int h, bool force)
 	int bpp = BlitterFactory::GetCurrentBlitter()->GetScreenDepth();
 
 	_sdl_real_surface = SDL_GetWindowSurface(this->sdl_window);
-	if (_sdl_real_surface == nullptr) UserError("SDL3: Couldn't get window surface: {}", SDL_GetError());
+	if (_sdl_real_surface == nullptr) UserError("SDL2: Couldn't get window surface: {}", SDL_GetError());
 
 	if (!force && w == _sdl_real_surface->w && h == _sdl_real_surface->h) return false;
 
 	/* Free any previously allocated rgb surface. */
 	if (_sdl_rgb_surface != nullptr) {
-		SDL_DestroySurface(_sdl_rgb_surface);
+		SDL_FreeSurface(_sdl_rgb_surface);
 		_sdl_rgb_surface = nullptr;
 	}
 
 	if (bpp == 8) {
-		_sdl_rgb_surface = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_INDEX8);
-		if (_sdl_rgb_surface == nullptr) UserError("SDL3: Couldn't allocate shadow surface: {}", SDL_GetError());
+		_sdl_rgb_surface = SDL_CreateRGBSurface(0, w, h, 8, 0, 0, 0, 0);
+		if (_sdl_rgb_surface == nullptr) UserError("SDL2: Couldn't allocate shadow surface: {}", SDL_GetError());
 
 		_sdl_surface = _sdl_rgb_surface;
 	} else {

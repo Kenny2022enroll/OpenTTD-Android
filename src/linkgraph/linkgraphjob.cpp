@@ -9,8 +9,6 @@
 
 #include "../stdafx.h"
 #include "../core/pool_func.hpp"
-#include "../station_func.h"
-#include "../thread.h"
 #include "../window_func.h"
 #include "linkgraphjob.h"
 #include "linkgraphschedule.h"
@@ -32,11 +30,9 @@ INSTANTIATE_POOL_METHODS(LinkGraphJob)
  * Create a link graph job from a link graph. The link graph will be copied so
  * that the calculations don't interfere with the normal operations on the
  * original. The job is immediately started.
- * @param index Index into the LinkGraphJob pool.
  * @param orig Original LinkGraph to be copied.
  */
-LinkGraphJob::LinkGraphJob(LinkGraphJobID index, const LinkGraph &orig) :
-		LinkGraphJobPool::PoolItem<&_link_graph_job_pool>(index),
+LinkGraphJob::LinkGraphJob(const LinkGraph &orig) :
 		/* Copying the link graph here also copies its index member.
 		 * This is on purpose. */
 		link_graph(orig),
@@ -154,7 +150,7 @@ LinkGraphJob::~LinkGraphJob()
 		for (FlowStatMap::iterator it(geflows.begin()); it != geflows.end();) {
 			FlowStatMap::iterator new_it = flows.find(it->first);
 			if (new_it == flows.end()) {
-				if (_settings_game.linkgraph.GetDistributionType(this->Cargo()) != DistributionType::Manual) {
+				if (_settings_game.linkgraph.GetDistributionType(this->Cargo()) != DT_MANUAL) {
 					it->second.Invalidate();
 					++it;
 				} else {
@@ -174,7 +170,7 @@ LinkGraphJob::~LinkGraphJob()
 		}
 		geflows.insert(flows.begin(), flows.end());
 		if (ge.GetData().IsEmpty()) ge.ClearData();
-		InvalidateWindowData(WindowClass::StationView, st->index, this->Cargo());
+		InvalidateWindowData(WC_STATION_VIEW, st->index, this->Cargo());
 	}
 }
 

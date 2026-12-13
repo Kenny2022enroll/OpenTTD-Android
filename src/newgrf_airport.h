@@ -17,26 +17,71 @@
 #include "newgrf_commons.h"
 #include "newgrf_spritegroup.h"
 #include "newgrf_town.h"
+#include "tilearea_type.h"
 
-/** Airport graphics tile. */
-using AirportGfx = uint16_t;
-
-/** Sentinel marker in airport layout to perform a clear tile check. */
-static constexpr AirportGfx AIRPORTGFX_CLEARTILE_SPECIALCHECK = UINT16_MAX;
+/** Copy from station_map.h */
+typedef uint8_t StationGfx;
 
 /** Tile-offset / AirportTileID pair. */
 struct AirportTileTable {
 	TileIndexDiffC ti; ///< Tile offset from  the top-most airport tile.
-	AirportGfx gfx; ///< AirportTile to use for this tile.
+	StationGfx gfx; ///< AirportTile to use for this tile.
 };
 
-/** Class IDs for airports. */
-using AirportClassID = PoolID<uint8_t, struct AirportClassIDTag, 16, UINT8_MAX>;
+/** Iterator to iterate over all tiles belonging to an airport spec. */
+class AirportTileTableIterator : public TileIterator {
+private:
+	std::span<const AirportTileTable> att; ///< The offsets.
+	TileIndex base_tile; ///< The tile we base the offsets off.
+	std::span<const AirportTileTable>::iterator iter;
 
-static constexpr AirportClassID APC_SMALL{0}; ///< id for small airports class.
-static constexpr AirportClassID APC_LARGE{1}; ///< id for large airports class.
-static constexpr AirportClassID APC_HUB{2}; ///< id for hub airports class.
-static constexpr AirportClassID APC_HELIPORT{3}; ///< id for heliports.
+public:
+	/**
+	 * Construct the iterator.
+	 * @param att The TileTable we want to iterate over.
+	 * @param base_tile The basetile for all offsets.
+	 */
+	AirportTileTableIterator(std::span<const AirportTileTable> att, TileIndex base_tile)
+		: TileIterator(base_tile + ToTileIndexDiff(att.front().ti))
+		, att(att), base_tile(base_tile), iter(att.begin())
+	{
+	}
+
+	inline TileIterator& operator ++() override
+	{
+		++this->iter;
+		if (this->iter == std::end(att)) {
+			this->tile = INVALID_TILE;
+		} else {
+			this->tile = this->base_tile + ToTileIndexDiff(this->iter->ti);
+		}
+		return *this;
+	}
+
+	/** Get the StationGfx for the current tile. */
+	StationGfx GetStationGfx() const
+	{
+		return this->iter->gfx;
+	}
+
+	std::unique_ptr<TileIterator> Clone() const override
+	{
+		return std::make_unique<AirportTileTableIterator>(*this);
+	}
+};
+
+/** List of default airport classes. */
+enum AirportClassID : uint8_t {
+	APC_BEGIN     = 0,  ///< Lowest valid airport class id
+	APC_SMALL     = 0,  ///< id for small airports class
+	APC_LARGE,          ///< id for large airports class
+	APC_HUB,            ///< id for hub airports class
+	APC_HELIPORT,       ///< id for heliports
+	APC_MAX       = 16, ///< maximum number of airport classes
+};
+
+/** Allow incrementing of AirportClassID variables */
+DECLARE_INCREMENT_DECREMENT_OPERATORS(AirportClassID)
 
 /** TTDP airport types. Used to map our types to TTDPatch's */
 enum TTDPAirportType : uint8_t {
@@ -88,10 +133,7 @@ struct AirportSpec : NewGRFSpecBase<AirportClassID> {
 
 	static void ResetAirports();
 
-	/**
-	 * Get the index of this spec.
-	 * @return The offset in the specs table.
-	 */
+	/** Get the index of this spec. */
 	uint8_t GetIndex() const
 	{
 		assert(this >= std::begin(specs) && this < std::end(specs));
@@ -107,7 +149,7 @@ private:
 };
 
 /** Information related to airport classes. */
-using AirportClass = NewGRFClass<AirportSpec, AirportClassID>;
+using AirportClass = NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 void BindAirportSpecs();
 
@@ -147,11 +189,11 @@ struct AirportResolverObject : public ResolverObject {
 
 	TownScopeResolver *GetTown();
 
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VarSpriteGroupScope::Self, uint8_t relative = 0) override
+	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
 	{
 		switch (scope) {
-			case VarSpriteGroupScope::Self: return &this->airport_scope;
-			case VarSpriteGroupScope::Parent:
+			case VSG_SCOPE_SELF: return &this->airport_scope;
+			case VSG_SCOPE_PARENT:
 			{
 				TownScopeResolver *tsr = this->GetTown();
 				if (tsr != nullptr) return tsr;

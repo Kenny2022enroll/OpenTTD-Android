@@ -63,7 +63,6 @@ struct StringReader {
 	bool translation; ///< Are we reading a translation, implies !master. However, the base translation will have this false.
 
 	StringReader(StringData &data, const std::string &file, bool master, bool translation);
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~StringReader() = default;
 	void HandleString(std::string_view str);
 
@@ -75,8 +74,7 @@ struct StringReader {
 
 	/**
 	 * Handle the pragma of the file.
-	 * @param str The pragma string to parse.
-	 * @param lang The header metadata to write the parsed pragma data to.
+	 * @param str    The pragma string to parse.
 	 */
 	virtual void HandlePragma(std::string_view str, LanguagePackHeader &lang);
 
@@ -101,7 +99,7 @@ struct HeaderWriter {
 	 */
 	virtual void Finalise(const StringData &data) = 0;
 
-	/** Ensure the destructor of the sub classes are called as well. */
+	/** Especially destroy the subclasses. */
 	virtual ~HeaderWriter() = default;
 
 	void WriteHeader(const StringData &data);
@@ -127,7 +125,7 @@ struct LanguageWriter {
 	 */
 	virtual void Finalise() = 0;
 
-	/** Ensure the destructor of the sub classes are called as well. */
+	/** Especially destroy the subclasses. */
 	virtual ~LanguageWriter() = default;
 
 	virtual void WriteLength(size_t length);
@@ -145,7 +143,7 @@ struct CmdPair {
 
 struct ParsedCommandStruct {
 	std::vector<CmdPair> non_consuming_commands;
-	std::array<const CmdStruct*, 32> consuming_commands{ nullptr }; ///< Ordered by param #.
+	std::array<const CmdStruct*, 32> consuming_commands{ nullptr }; // ordered by param #
 };
 
 const CmdStruct *TranslateCmdForCompare(const CmdStruct *a);

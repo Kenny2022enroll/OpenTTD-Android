@@ -12,29 +12,21 @@
 
 #include "../script/script_config.hpp"
 
-/** Game script instantion of script configuration. */
 class GameConfig : public ScriptConfig {
 public:
 	/**
-	 * Get the script configuration.
-	 * @param source The context, i.e. current / new game mode.
-	 * @return The configuration.
+	 * Get the config of a company.
 	 */
-	static GameConfig *GetConfig(ScriptSettingSource source = ScriptSettingSource::Default);
+	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT);
 
 	GameConfig() :
 		ScriptConfig()
 	{}
 
-	/**
-	 * Copy constructor.
-	 * @param config The configuration to copy.
-	 */
 	GameConfig(const GameConfig &config) :
 		ScriptConfig(config)
 	{}
 
-	/** @copydoc ScriptConfig::GetInfo. */
 	class GameInfo *GetInfo() const;
 
 	/**

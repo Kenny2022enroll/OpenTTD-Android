@@ -16,9 +16,6 @@
 #ifndef SAFEGUARDS_H
 #define SAFEGUARDS_H
 
-/* Ignore everything in here for doxygen. These should not be used, so also not show up in the documentation. */
-#ifndef DOXYGEN_API
-
 /* Use std::vector/std::unique_ptr/new instead. */
 #define malloc    SAFEGUARD_DO_NOT_USE_THIS_METHOD
 #define calloc    SAFEGUARD_DO_NOT_USE_THIS_METHOD
@@ -53,10 +50,7 @@
 #define memcmp SAFEGUARD_DO_NOT_USE_THIS_METHOD
 #define memcpy SAFEGUARD_DO_NOT_USE_THIS_METHOD
 #define memmove SAFEGUARD_DO_NOT_USE_THIS_METHOD
-/* Haiku uses memset for the FD_ZERO macro, meaning we cannot prevent it there. */
-#ifndef __HAIKU__
-#	define memset SAFEGUARD_DO_NOT_USE_THIS_METHOD
-#endif
+#define memset SAFEGUARD_DO_NOT_USE_THIS_METHOD
 
 /* Use fgets instead. */
 #define gets      SAFEGUARD_DO_NOT_USE_THIS_METHOD
@@ -120,5 +114,4 @@
 #define strerror SAFEGUARD_DO_NOT_USE_THIS_METHOD
 #endif /* defined(NETWORK_CORE_OS_ABSTRACTION_H) && defined(_WIN32) */
 
-#endif /* DOXYGEN_API */
 #endif /* SAFEGUARDS_H */

@@ -21,13 +21,14 @@
  *  - bulldozer (road works)
  *  - bubbles (industry)
  */
-struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VehicleType::Effect> {
+struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VEH_EFFECT> {
 	uint16_t animation_state = 0; ///< State primarily used to change the graphics/behaviour.
 	uint8_t animation_substate = 0; ///< Sub state to time the change of the graphics/behaviour.
 
-	EffectVehicle(VehicleID index) : SpecializedVehicleBase(index) {}
+	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
+	EffectVehicle() : SpecializedVehicleBase() {}
 	/** We want to 'destruct' the right class. */
-	~EffectVehicle() override = default;
+	virtual ~EffectVehicle() = default;
 
 	void UpdateDeltaXY() override;
 	bool Tick() override;

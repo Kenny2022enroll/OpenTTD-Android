@@ -18,11 +18,11 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v6
 
     - name: Setup vcpkg
       id: vcpkg
-      uses: OpenTTD/actions/setup-vcpkg@v8
+      uses: OpenTTD/actions/setup-vcpkg@v6
 
     - name: Install OpenGFX
       shell: bash
@@ -44,7 +44,7 @@ jobs:
       uses: ammaraskar/msvc-problem-matcher@master
 
     - name: Configure developer command prompt for ${{ inputs.arch }}
-      uses: step-security/msvc-dev-cmd@v1
+      uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: ${{ inputs.arch }}
 

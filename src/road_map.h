@@ -30,22 +30,22 @@ bool MayHaveRoad(Tile t);
 /**
  * Get the type of the road tile.
  * @param t Tile to query.
- * @pre IsTileType(t, TileType::Road)
+ * @pre IsTileType(t, MP_ROAD)
  * @return The road tile type.
  */
-[[debug_inline]] static inline RoadTileType GetRoadTileType(Tile t)
+[[debug_inline]] inline static RoadTileType GetRoadTileType(Tile t)
 {
-	assert(IsTileType(t, TileType::Road));
+	assert(IsTileType(t, MP_ROAD));
 	return static_cast<RoadTileType>(GB(t.m5(), 6, 2));
 }
 
 /**
  * Return whether a tile is a normal road.
  * @param t Tile to query.
- * @pre IsTileType(t, TileType::Road)
+ * @pre IsTileType(t, MP_ROAD)
  * @return True if normal road.
  */
-[[debug_inline]] static inline bool IsNormalRoad(Tile t)
+[[debug_inline]] inline static bool IsNormalRoad(Tile t)
 {
 	return GetRoadTileType(t) == RoadTileType::Normal;
 }
@@ -55,15 +55,15 @@ bool MayHaveRoad(Tile t);
  * @param t Tile to query.
  * @return True if normal road tile.
  */
-[[debug_inline]] static inline bool IsNormalRoadTile(Tile t)
+[[debug_inline]] inline static bool IsNormalRoadTile(Tile t)
 {
-	return IsTileType(t, TileType::Road) && IsNormalRoad(t);
+	return IsTileType(t, MP_ROAD) && IsNormalRoad(t);
 }
 
 /**
  * Return whether a tile is a level crossing.
  * @param t Tile to query.
- * @pre IsTileType(t, TileType::Road)
+ * @pre IsTileType(t, MP_ROAD)
  * @return True if level crossing.
  */
 inline bool IsLevelCrossing(Tile t)
@@ -78,16 +78,16 @@ inline bool IsLevelCrossing(Tile t)
  */
 inline bool IsLevelCrossingTile(Tile t)
 {
-	return IsTileType(t, TileType::Road) && IsLevelCrossing(t);
+	return IsTileType(t, MP_ROAD) && IsLevelCrossing(t);
 }
 
 /**
  * Return whether a tile is a road depot.
  * @param t Tile to query.
- * @pre IsTileType(t, TileType::Road)
+ * @pre IsTileType(t, MP_ROAD)
  * @return True if road depot.
  */
-[[debug_inline]] static inline bool IsRoadDepot(Tile t)
+[[debug_inline]] inline static bool IsRoadDepot(Tile t)
 {
 	return GetRoadTileType(t) == RoadTileType::Depot;
 }
@@ -97,23 +97,23 @@ inline bool IsLevelCrossingTile(Tile t)
  * @param t Tile to query.
  * @return True if road depot tile.
  */
-[[debug_inline]] static inline bool IsRoadDepotTile(Tile t)
+[[debug_inline]] inline static bool IsRoadDepotTile(Tile t)
 {
-	return IsTileType(t, TileType::Road) && IsRoadDepot(t);
+	return IsTileType(t, MP_ROAD) && IsRoadDepot(t);
 }
 
 /**
  * Get the present road bits for a specific road type.
  * @param t  The tile to query.
- * @param rtt Road type.
+ * @param rt Road type.
  * @pre IsNormalRoad(t)
  * @return The present road bits for the road type.
  */
 inline RoadBits GetRoadBits(Tile t, RoadTramType rtt)
 {
 	assert(IsNormalRoad(t));
-	if (rtt == RoadTramType::Tram) return static_cast<RoadBits>(GB(t.m3(), 0, 4));
-	return static_cast<RoadBits>(GB(t.m5(), 0, 4));
+	if (rtt == RTT_TRAM) return (RoadBits)GB(t.m3(), 0, 4);
+	return (RoadBits)GB(t.m5(), 0, 4);
 }
 
 /**
@@ -124,57 +124,41 @@ inline RoadBits GetRoadBits(Tile t, RoadTramType rtt)
  */
 inline RoadBits GetAllRoadBits(Tile tile)
 {
-	return GetRoadBits(tile, RoadTramType::Road) | GetRoadBits(tile, RoadTramType::Tram);
+	return GetRoadBits(tile, RTT_ROAD) | GetRoadBits(tile, RTT_TRAM);
 }
 
 /**
  * Set the present road bits for a specific road type.
  * @param t  The tile to change.
  * @param r  The new road bits.
- * @param rtt Road type.
+ * @param rt Road type.
  * @pre IsNormalRoad(t)
  */
 inline void SetRoadBits(Tile t, RoadBits r, RoadTramType rtt)
 {
 	assert(IsNormalRoad(t)); // XXX incomplete
-	if (rtt == RoadTramType::Tram) {
-		SB(t.m3(), 0, 4, r.base());
+	if (rtt == RTT_TRAM) {
+		SB(t.m3(), 0, 4, r);
 	} else {
-		SB(t.m5(), 0, 4, r.base());
+		SB(t.m5(), 0, 4, r);
 	}
 }
 
-/**
- * Get the road type for RoadTramType being RoadTramType::Road.
- * @param t The tile to query.
- * @return The road type.
- */
 inline RoadType GetRoadTypeRoad(Tile t)
 {
 	assert(MayHaveRoad(t));
-	return static_cast<RoadType>(GB(t.m4(), 0, 6));
+	return (RoadType)GB(t.m4(), 0, 6);
 }
 
-/**
- * Get the road type for RoadTramType being RoadTramType::Tram.
- * @param t The tile to query.
- * @return The road (tram) type.
- */
 inline RoadType GetRoadTypeTram(Tile t)
 {
 	assert(MayHaveRoad(t));
-	return static_cast<RoadType>(GB(t.m8(), 6, 6));
+	return (RoadType)GB(t.m8(), 6, 6);
 }
 
-/**
- * Get the road type for the given RoadTramType.
- * @param t The tile to query.
- * @param rtt The sub type to check for.
- * @return The road type.
- */
 inline RoadType GetRoadType(Tile t, RoadTramType rtt)
 {
-	return (rtt == RoadTramType::Tram) ? GetRoadTypeTram(t) : GetRoadTypeRoad(t);
+	return (rtt == RTT_TRAM) ? GetRoadTypeTram(t) : GetRoadTypeRoad(t);
 }
 
 /**
@@ -192,21 +176,11 @@ inline RoadTypes GetPresentRoadTypes(Tile t)
 	return result;
 }
 
-/**
- * Check if a tile has a road type when RoadTramType is RoadTramType::Road.
- * @param t  The tile to check.
- * @return True if the tile has a road type.
- */
 inline bool HasRoadTypeRoad(Tile t)
 {
 	return GetRoadTypeRoad(t) != INVALID_ROADTYPE;
 }
 
-/**
- * Check if a tile has a road type when RoadTramType is RoadTramType::Tram.
- * @param t  The tile to check.
- * @return True if the tile has a (tram) road type.
- */
 inline bool HasRoadTypeTram(Tile t)
 {
 	return GetRoadTypeTram(t) != INVALID_ROADTYPE;
@@ -215,7 +189,7 @@ inline bool HasRoadTypeTram(Tile t)
 /**
  * Check if a tile has a road or a tram road type.
  * @param t  The tile to check.
- * @param rtt The road type.
+ * @param tram True to check tram, false to check road.
  * @return True if the tile has the specified road type.
  */
 inline bool HasTileRoadType(Tile t, RoadTramType rtt)
@@ -244,11 +218,11 @@ inline bool HasTileAnyRoadType(Tile t, RoadTypes rts)
 inline Owner GetRoadOwner(Tile t, RoadTramType rtt)
 {
 	assert(MayHaveRoad(t));
-	if (rtt == RoadTramType::Road) return static_cast<Owner>(GB(IsNormalRoadTile(t) ? t.m1() : t.m7(), 0, 5));
+	if (rtt == RTT_ROAD) return (Owner)GB(IsNormalRoadTile(t) ? t.m1() : t.m7(), 0, 5);
 
 	/* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
 	 * to OWNER_TOWN makes it use one bit less */
-	Owner o = static_cast<Owner>(GB(t.m3(), 4, 4));
+	Owner o = (Owner)GB(t.m3(), 4, 4);
 	return o == OWNER_TOWN ? OWNER_NONE : o;
 }
 
@@ -260,7 +234,7 @@ inline Owner GetRoadOwner(Tile t, RoadTramType rtt)
  */
 inline void SetRoadOwner(Tile t, RoadTramType rtt, Owner o)
 {
-	if (rtt == RoadTramType::Road) {
+	if (rtt == RTT_ROAD) {
 		SB(IsNormalRoadTile(t) ? t.m1() : t.m7(), 0, 5, o.base());
 	} else {
 		SB(t.m3(), 4, 4, (o == OWNER_NONE ? OWNER_TOWN : o).base());
@@ -270,7 +244,7 @@ inline void SetRoadOwner(Tile t, RoadTramType rtt, Owner o)
 /**
  * Check if a specific road type is owned by an owner.
  * @param t  The tile to query.
- * @param rtt Road type to check.
+ * @param tram True to check tram, false to check road.
  * @param o  Owner to compare with.
  * @pre HasTileRoadType(t, rt)
  * @return True if the road type is owned by the given owner.
@@ -284,23 +258,23 @@ inline bool IsRoadOwner(Tile t, RoadTramType rtt, Owner o)
 /**
  * Checks if given tile has town owned road
  * @param t tile to check
- * @pre IsTileType(t, TileType::Road)
+ * @pre IsTileType(t, MP_ROAD)
  * @return true iff tile has road and the road is owned by a town
  */
 inline bool HasTownOwnedRoad(Tile t)
 {
-	return HasTileRoadType(t, RoadTramType::Road) && IsRoadOwner(t, RoadTramType::Road, OWNER_TOWN);
+	return HasTileRoadType(t, RTT_ROAD) && IsRoadOwner(t, RTT_ROAD, OWNER_TOWN);
 }
 
 /**
  * Checks if a DisallowedRoadDirections is valid.
  *
- * @param drt The value to check
+ * @param wc The value to check
  * @return true if the given value is a valid DisallowedRoadDirections.
  */
 inline bool IsValidDisallowedRoadDirections(DisallowedRoadDirections drt)
 {
-	return drt.Reset({DisallowedRoadDirection::Northbound, DisallowedRoadDirection::Southbound}).None();
+	return drt < DRD_END;
 }
 
 /**
@@ -311,7 +285,7 @@ inline bool IsValidDisallowedRoadDirections(DisallowedRoadDirections drt)
 inline DisallowedRoadDirections GetDisallowedRoadDirections(Tile t)
 {
 	assert(IsNormalRoad(t));
-	return static_cast<DisallowedRoadDirections>(GB(t.m5(), 4, 2));
+	return (DisallowedRoadDirections)GB(t.m5(), 4, 2);
 }
 
 /**
@@ -322,19 +296,8 @@ inline DisallowedRoadDirections GetDisallowedRoadDirections(Tile t)
 inline void SetDisallowedRoadDirections(Tile t, DisallowedRoadDirections drd)
 {
 	assert(IsNormalRoad(t));
-	assert(IsValidDisallowedRoadDirections(drd));
-	SB(t.m5(), 4, 2, drd.base());
-}
-
-/**
- * Check if a tile is a one-way road tile.
- * @param t The tile to check.
- * @return \c true iff the given tile is a one-way road tile.
- */
-inline bool IsOneWayRoadTile(Tile t)
-{
-	if (IsNormalRoadTile(t)) return GetDisallowedRoadDirections(t).Any();
-	return false;
+	assert(drd < DRD_END);
+	SB(t.m5(), 4, 2, drd);
 }
 
 /**
@@ -346,7 +309,7 @@ inline bool IsOneWayRoadTile(Tile t)
 inline Axis GetCrossingRoadAxis(Tile t)
 {
 	assert(IsLevelCrossing(t));
-	return static_cast<Axis>(GB(t.m5(), 0, 1));
+	return (Axis)GB(t.m5(), 0, 1);
 }
 
 /**
@@ -358,7 +321,7 @@ inline Axis GetCrossingRoadAxis(Tile t)
 inline Axis GetCrossingRailAxis(Tile t)
 {
 	assert(IsLevelCrossing(t));
-	return OtherAxis(GetCrossingRoadAxis(t));
+	return OtherAxis((Axis)GetCrossingRoadAxis(t));
 }
 
 /**
@@ -368,7 +331,7 @@ inline Axis GetCrossingRailAxis(Tile t)
  */
 inline RoadBits GetCrossingRoadBits(Tile tile)
 {
-	return AxisToRoadBits(GetCrossingRoadAxis(tile));
+	return GetCrossingRoadAxis(tile) == AXIS_X ? ROAD_X : ROAD_Y;
 }
 
 /**
@@ -380,6 +343,17 @@ inline Track GetCrossingRailTrack(Tile tile)
 {
 	return AxisToTrack(GetCrossingRailAxis(tile));
 }
+
+/**
+ * Get the rail track bits of a level crossing.
+ * @param tile The tile to query.
+ * @return The rail track bits.
+ */
+inline TrackBits GetCrossingRailBits(Tile tile)
+{
+	return AxisToTrackBits(GetCrossingRailAxis(tile));
+}
+
 
 /**
  * Get the reservation state of the rail crossing
@@ -414,7 +388,7 @@ inline void SetCrossingReservation(Tile t, bool b)
  */
 inline TrackBits GetCrossingReservationTrackBits(Tile t)
 {
-	return HasCrossingReservation(t) ? GetCrossingRailTrack(t) : TrackBits{};
+	return HasCrossingReservation(t) ? GetCrossingRailBits(t) : TRACK_BIT_NONE;
 }
 
 /**
@@ -576,7 +550,7 @@ inline void TerminateRoadWorks(Tile t)
 inline DiagDirection GetRoadDepotDirection(Tile t)
 {
 	assert(IsRoadDepot(t));
-	return static_cast<DiagDirection>(GB(t.m5(), 0, 2));
+	return (DiagDirection)GB(t.m5(), 0, 2);
 }
 
 
@@ -614,7 +588,7 @@ inline void SetRoadTypeTram(Tile t, RoadType rt)
  */
 inline void SetRoadType(Tile t, RoadTramType rtt, RoadType rt)
 {
-	if (rtt == RoadTramType::Tram) {
+	if (rtt == RTT_TRAM) {
 		SetRoadTypeTram(t, rt);
 	} else {
 		SetRoadTypeRoad(t, rt);
@@ -645,16 +619,16 @@ inline void SetRoadTypes(Tile t, RoadType road_rt, RoadType tram_rt)
  */
 inline void MakeRoadNormal(Tile t, RoadBits bits, RoadType road_rt, RoadType tram_rt, TownID town, Owner road, Owner tram)
 {
-	SetTileType(t, TileType::Road);
+	SetTileType(t, MP_ROAD);
 	SetTileOwner(t, road);
 	t.m2() = town.base();
-	t.m3() = (tram_rt != INVALID_ROADTYPE ? bits.base() : 0);
-	t.m5() = (road_rt != INVALID_ROADTYPE ? bits.base() : 0) | to_underlying(RoadTileType::Normal) << 6;
+	t.m3() = (tram_rt != INVALID_ROADTYPE ? bits : 0);
+	t.m5() = (road_rt != INVALID_ROADTYPE ? bits : 0) | to_underlying(RoadTileType::Normal) << 6;
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
 	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RoadTramType::Tram, tram);
+	SetRoadOwner(t, RTT_TRAM, tram);
 }
 
 /**
@@ -671,17 +645,17 @@ inline void MakeRoadNormal(Tile t, RoadBits bits, RoadType road_rt, RoadType tra
  */
 inline void MakeRoadCrossing(Tile t, Owner road, Owner tram, Owner rail, Axis roaddir, RailType rat, RoadType road_rt, RoadType tram_rt, TownID town)
 {
-	SetTileType(t, TileType::Road);
+	SetTileType(t, MP_ROAD);
 	SetTileOwner(t, rail);
 	t.m2() = town.base();
 	t.m3() = 0;
 	t.m4() = INVALID_ROADTYPE;
-	t.m5() = to_underlying(RoadTileType::Crossing) << 6 | to_underlying(roaddir);
+	t.m5() = to_underlying(RoadTileType::Crossing) << 6 | roaddir;
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = road.base();
 	t.m8() = INVALID_ROADTYPE << 6 | rat;
 	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RoadTramType::Tram, tram);
+	SetRoadOwner(t, RTT_TRAM, tram);
 }
 
 /**
@@ -692,7 +666,7 @@ inline void MakeRoadCrossing(Tile t, Owner road, Owner tram, Owner rail, Axis ro
 inline void SetRoadDepotExitDirection(Tile tile, DiagDirection dir)
 {
 	assert(IsRoadDepotTile(tile));
-	SB(tile.m5(), 0, 2, to_underlying(dir));
+	SB(tile.m5(), 0, 2, dir);
 }
 
 /**
@@ -705,17 +679,17 @@ inline void SetRoadDepotExitDirection(Tile tile, DiagDirection dir)
  */
 inline void MakeRoadDepot(Tile tile, Owner owner, DepotID depot_id, DiagDirection dir, RoadType rt)
 {
-	SetTileType(tile, TileType::Road);
+	SetTileType(tile, MP_ROAD);
 	SetTileOwner(tile, owner);
 	tile.m2() = depot_id.base();
 	tile.m3() = 0;
 	tile.m4() = INVALID_ROADTYPE;
-	tile.m5() = to_underlying(RoadTileType::Depot) << 6 | to_underlying(dir);
+	tile.m5() = to_underlying(RoadTileType::Depot) << 6 | dir;
 	SB(tile.m6(), 2, 6, 0);
 	tile.m7() = owner.base();
 	tile.m8() = INVALID_ROADTYPE << 6;
 	SetRoadType(tile, GetRoadTramType(rt), rt);
-	SetRoadOwner(tile, RoadTramType::Tram, owner);
+	SetRoadOwner(tile, RTT_TRAM, owner);
 }
 
 #endif /* ROAD_MAP_H */

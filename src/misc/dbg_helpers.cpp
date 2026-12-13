@@ -20,24 +20,16 @@ static const std::string_view trackdir_names[] = {
 	"SW", "NW", "UW", "LW", "LN", "RN", "rsw", "rnw",
 };
 
-/**
- * Return name of given Trackdir.
- * @param td The track direction.
- * @return String representation of the track direction.
- */
+/** Return name of given Trackdir. */
 std::string ValueStr(Trackdir td)
 {
-	return fmt::format("{} ({})", to_underlying(td), ItemAt(td, trackdir_names, "UNK", Trackdir::Invalid, "INV"));
+	return fmt::format("{} ({})", to_underlying(td), ItemAt(td, trackdir_names, "UNK", INVALID_TRACKDIR, "INV"));
 }
 
-/**
- * Return composed name of given TrackdirBits.
- * @param td_bits The track direction bits.
- * @return The string representation.
- */
+/** Return composed name of given TrackdirBits. */
 std::string ValueStr(TrackdirBits td_bits)
 {
-	return fmt::format("{} ({})", td_bits.base(), ComposeName(td_bits, trackdir_names, "UNK", INVALID_TRACKDIR_BIT, "INV"));
+	return fmt::format("{} ({})", to_underlying(td_bits), ComposeName(td_bits, trackdir_names, "UNK", INVALID_TRACKDIR_BIT, "INV"));
 }
 
 
@@ -46,14 +38,10 @@ static const std::string_view diagdir_names[] = {
 	"NE", "SE", "SW", "NW",
 };
 
-/**
- * Return name of given DiagDirection.
- * @param dd The diagonal direction.
- * @return The string representation.
- */
+/** Return name of given DiagDirection. */
 std::string ValueStr(DiagDirection dd)
 {
-	return fmt::format("{} ({})", to_underlying(dd), ItemAt(dd, diagdir_names, "UNK", DiagDirection::Invalid, "INV"));
+	return fmt::format("{} ({})", to_underlying(dd), ItemAt(dd, diagdir_names, "UNK", INVALID_DIAGDIR, "INV"));
 }
 
 
@@ -62,93 +50,76 @@ static const std::string_view signal_type_names[] = {
 	"NORMAL", "ENTRY", "EXIT", "COMBO", "PBS", "NOENTRY",
 };
 
-/**
- * Return name of given SignalType.
- * @param t The signal type.
- * @return The string representation.
- */
+/** Return name of given SignalType. */
 std::string ValueStr(SignalType t)
 {
 	return fmt::format("{} ({})", to_underlying(t), ItemAt(t, signal_type_names, "UNK"));
 }
 
 
-/**
- * Translate TileIndex into string.
- * @param tile The tile to convert.
- * @return The string representation.
- */
+/** Translate TileIndex into string. */
 std::string TileStr(TileIndex tile)
 {
 	return fmt::format("0x{:04X} ({}, {})", tile.base(), TileX(tile), TileY(tile));
 }
 
 /**
- * Create a new type_id. Used for anti-recursion.
- * @return The new type_id.
- */
-/* static */ size_t DumpTarget::NewTypeId()
+ * Keep track of the last assigned type_id. Used for anti-recursion.
+ *static*/ size_t& DumpTarget::LastTypeId()
 {
 	static size_t last_type_id = 0;
-	return ++last_type_id;
+	return last_type_id;
 }
 
-/**
- * Return structured name of the current class/structure.
- * @return The name of the current string.
- */
+/** Return structured name of the current class/structure. */
 std::string DumpTarget::GetCurrentStructName()
 {
-	if (this->cur_struct.empty()) return {};
-
-	/* we are inside some named struct, return its name */
-	return this->cur_struct.top();
+	std::string out;
+	if (!m_cur_struct.empty()) {
+		/* we are inside some named struct, return its name */
+		out = m_cur_struct.top();
+	}
+	return out;
 }
 
 /**
  * Find the given instance in our anti-recursion repository.
- * @param type_id Identifier of the type being dumped.
- * @param ptr The content of the struct.
- * @return The name or \c std::nullopt when the type was not found.
+ * Return true and set name when object was found.
  */
-std::optional<std::string> DumpTarget::FindKnownAsName(size_t type_id, const void *ptr)
+bool DumpTarget::FindKnownName(size_t type_id, const void *ptr, std::string &name)
 {
-	KnownNamesMap::const_iterator it = this->known_names.find(KnownStructKey(type_id, ptr));
-	if (it == this->known_names.end()) return std::nullopt;
-
-	return fmt::format("known_as.{}", it->second);
+	KNOWN_NAMES::const_iterator it = m_known_names.find(KnownStructKey(type_id, ptr));
+	if (it != m_known_names.end()) {
+		/* we have found it */
+		name = it->second;
+		return true;
+	}
+	return false;
 }
 
 /** Write some leading spaces into the output. */
 void DumpTarget::WriteIndent()
 {
-	int num_spaces = 2 * this->indent;
+	int num_spaces = 2 * m_indent;
 	if (num_spaces > 0) {
-		this->output_buffer += std::string(num_spaces, ' ');
+		m_out += std::string(num_spaces, ' ');
 	}
 }
 
-/**
- * Write name & TileIndex to the output.
- * @param name The name to output.
- * @param tile The tile to output.
- */
+/** Write name & TileIndex to the output. */
 void DumpTarget::WriteTile(std::string_view name, TileIndex tile)
 {
-	this->WriteIndent();
-	format_append(this->output_buffer, "{} = {}\n", name, TileStr(tile));
+	WriteIndent();
+	format_append(m_out, "{} = {}\n", name, TileStr(tile));
 }
 
 /**
  * Open new structure (one level deeper than the current one) 'name = {\<LF\>'.
- * @param type_id Identifier of the type being dumped.
- * @param name The name of the struct.
- * @param ptr The content of the struct.
  */
 void DumpTarget::BeginStruct(size_t type_id, std::string_view name, const void *ptr)
 {
 	/* make composite name */
-	std::string cur_name = this->GetCurrentStructName();
+	std::string cur_name = GetCurrentStructName();
 	if (!cur_name.empty()) {
 		/* add name delimiter (we use structured names) */
 		cur_name += ".";
@@ -156,14 +127,14 @@ void DumpTarget::BeginStruct(size_t type_id, std::string_view name, const void *
 	cur_name += name;
 
 	/* put the name onto stack (as current struct name) */
-	this->cur_struct.push(cur_name);
+	m_cur_struct.push(cur_name);
 
 	/* put it also to the map of known structures */
-	this->known_names.insert(KnownNamesMap::value_type(KnownStructKey(type_id, ptr), cur_name));
+	m_known_names.insert(KNOWN_NAMES::value_type(KnownStructKey(type_id, ptr), cur_name));
 
-	this->WriteIndent();
-	format_append(this->output_buffer, "{} = {{\n", name);
-	this->indent++;
+	WriteIndent();
+	format_append(m_out, "{} = {{\n", name);
+	m_indent++;
 }
 
 /**
@@ -171,10 +142,10 @@ void DumpTarget::BeginStruct(size_t type_id, std::string_view name, const void *
  */
 void DumpTarget::EndStruct()
 {
-	this->indent--;
-	this->WriteIndent();
-	this->output_buffer += "}\n";
+	m_indent--;
+	WriteIndent();
+	m_out += "}\n";
 
 	/* remove current struct name from the stack */
-	this->cur_struct.pop();
+	m_cur_struct.pop();
 }

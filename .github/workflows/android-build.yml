@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - android-15.3
     tags:
       - 'v*'
   pull_request:
@@ -25,7 +26,7 @@ concurrency:
 
 env:
   NDK_VERSION: 28.2.13676358
-  SDL_REF: release-3.2.30
+  SDL2_REF: release-2.32.10
   # FreeType 2.15.0 development snapshot used for the validated build.
   FREETYPE_REF: cee8c45a74ccf249caad9d926d0d8f11e283f5c8
   LZMA_REF: v5.6.4
@@ -79,12 +80,12 @@ jobs:
              android/app/src/main/assets/openttd/baseset/
           ls android/app/src/main/assets/openttd/baseset/*.grf | wc -l
 
-      - name: Fetch SDL3 and FreeType
+      - name: Fetch SDL2 and FreeType
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/deps"
-          git clone --depth 1 --branch "$SDL_REF" \
-            https://github.com/libsdl-org/SDL "$RUNNER_TEMP/deps/SDL"
+          git clone --depth 1 --branch "$SDL2_REF" \
+            https://github.com/libsdl-org/SDL "$RUNNER_TEMP/deps/SDL2"
           git init -q "$RUNNER_TEMP/deps/freetype"
           git -C "$RUNNER_TEMP/deps/freetype" remote add origin https://github.com/freetype/freetype
           git -C "$RUNNER_TEMP/deps/freetype" fetch -q --depth 1 origin "$FREETYPE_REF"
@@ -94,10 +95,11 @@ jobs:
 
       - name: Build host tools and APK
         env:
-          SDL3_SOURCE_DIR: ${{ runner.temp }}/deps/SDL
+          SDL2_SOURCE_DIR: ${{ runner.temp }}/deps/SDL2
           FREETYPE_SOURCE_DIR: ${{ runner.temp }}/deps/freetype
           LIBLZMA_SOURCE_DIR: ${{ runner.temp }}/deps/xz
           OPENTTD_ANDROID_ABI: both
+          OPENTTD_REVISION_OVERRIDE: '15.3'
         run: ./android/build-apk.sh
 
       - name: Inspect APK

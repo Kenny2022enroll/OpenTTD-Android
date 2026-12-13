@@ -13,7 +13,8 @@
 #include "rail_type.h"
 #include "command_type.h"
 #include "station_type.h"
-#include "newgrf_station.h"
+
+enum StationClassID : uint16_t;
 
 CommandCost RemoveBuoy(TileIndex tile, DoCommandFlags flags);
 

@@ -44,14 +44,10 @@ typedef bool (ScriptAsyncModeProc)();
 class SimpleCountedObject {
 public:
 	SimpleCountedObject() : ref_count(0) {}
-	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~SimpleCountedObject() = default;
 
-	/** Increase the reference count by one. */
 	inline void AddRef() { ++this->ref_count; }
-	/** Decrease the reference count by one. Once zero call FinaleRelease and then destruct the object. */
 	void Release();
-	/** Called during Release, so the object can throw exceptions (you cannot in destructors). */
 	virtual void FinalRelease() {};
 
 private:
@@ -88,7 +84,7 @@ protected:
 		static ScriptInstance *active;  ///< The global current active instance.
 	};
 
-	class DisableDoCommandScope : public AutoRestoreBackup<bool> {
+	class DisableDoCommandScope : private AutoRestoreBackup<bool> {
 	public:
 		DisableDoCommandScope();
 	};
@@ -100,7 +96,7 @@ protected:
 	 *  - the data for the object (any supported types)
 	 * @return True iff saving this type is supported.
 	 */
-	virtual bool SaveObject(HSQUIRRELVM) const { return false; }
+	virtual bool SaveObject(HSQUIRRELVM) { return false; }
 
 	/**
 	 * Load this object.
@@ -113,7 +109,7 @@ protected:
 	 * Clone an object.
 	 * @return The clone if cloning this type is supported, nullptr otherwise.
 	 */
-	virtual ScriptObject *CloneObject() const { return nullptr; }
+	virtual ScriptObject *CloneObject() { return nullptr; }
 
 public:
 	/**
@@ -356,10 +352,7 @@ private:
 };
 
 namespace ScriptObjectInternal {
-	/**
-	 * Validate a single string argument coming from a script.
-	 * @param data The data to validate.
-	 */
+	/** Validate a single string argument coming from network. */
 	template <class T>
 	static inline void SanitizeSingleStringHelper(T &data)
 	{
@@ -370,32 +363,23 @@ namespace ScriptObjectInternal {
 		}
 	}
 
-	/**
-	 * Helper function to perform validation on command data strings.
-	 * @param values The data to validate.
-	 */
+	/** Helper function to perform validation on command data strings. */
 	template <class Ttuple, size_t... Tindices>
 	static inline void SanitizeStringsHelper(Ttuple &values, std::index_sequence<Tindices...>)
 	{
 		((SanitizeSingleStringHelper(std::get<Tindices>(values))), ...);
 	}
 
-	/**
-	 * Helper to process a single ClientID argument.
-	 * @param data The data to process.
-	 */
+	/** Helper to process a single ClientID argument. */
 	template <class T>
 	static inline void SetClientIdHelper(T &data)
 	{
 		if constexpr (std::is_same_v<ClientID, T>) {
-			if (data == ClientID::Invalid) data = static_cast<ClientID>(UINT32_MAX);
+			if (data == INVALID_CLIENT_ID) data = (ClientID)UINT32_MAX;
 		}
 	}
 
-	/**
-	 * Set all invalid ClientIDs to the proper value.
-	 * @param values The values to go through.
-	 */
+	/** Set all invalid ClientID's to the proper value. */
 	template <class Ttuple, size_t... Tindices>
 	static inline void SetClientIds(Ttuple &values, std::index_sequence<Tindices...>)
 	{
@@ -435,13 +419,13 @@ bool ScriptObject::ScriptDoCommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...)
 	if (!estimate_only && networking) ScriptObject::SetLastCommand(EndianBufferWriter<CommandDataBuffer>::FromValue(args), Tcmd);
 
 	/* Try to perform the command. */
-	Tret res = ::Command<Tcmd>::Unsafe(StringID{}, (!asynchronous && networking) ? ScriptObject::GetDoCommandCallback() : nullptr, false, estimate_only, tile, args);
+	Tret res = ::Command<Tcmd>::Unsafe((StringID)0, (!asynchronous && networking) ? ScriptObject::GetDoCommandCallback() : nullptr, false, estimate_only, tile, args);
 
 	if constexpr (std::is_same_v<Tret, CommandCost>) {
 		return ScriptObject::DoCommandProcessResult(res, callback, estimate_only, asynchronous);
 	} else {
 		ScriptObject::SetLastCommandResData(EndianBufferWriter<CommandDataBuffer>::FromValue(ScriptObjectInternal::RemoveFirstTupleElement(res)));
-		return ScriptObject::DoCommandProcessResult(ExtractCommandCost(res), callback, estimate_only, asynchronous);
+		return ScriptObject::DoCommandProcessResult(std::get<0>(res), callback, estimate_only, asynchronous);
 	}
 }
 
@@ -525,38 +509,5 @@ public:
 		return this->data;
 	}
 };
-
-/**
- * Allocator that uses script memory allocation accounting.
- * @tparam T Type of allocator.
- */
-template <typename T>
-struct ScriptStdAllocator
-{
-	using value_type = T;
-
-	ScriptStdAllocator() = default;
-
-	template <typename U>
-	constexpr ScriptStdAllocator(const ScriptStdAllocator<U> &) noexcept {}
-
-	T *allocate(std::size_t n)
-	{
-		Squirrel::IncreaseAllocatedSize(n * sizeof(T));
-		return std::allocator<T>{}.allocate(n);
-	}
-
-	void deallocate(T *mem, std::size_t n)
-	{
-		Squirrel::DecreaseAllocatedSize(n * sizeof(T));
-		std::allocator<T>{}.deallocate(mem, n);
-	}
-};
-
-template <typename T, typename U>
-bool operator==(const ScriptStdAllocator<T> &, const ScriptStdAllocator<U> &) { return true; }
-
-template <typename T, typename U>
-bool operator!=(const ScriptStdAllocator<T> &, const ScriptStdAllocator<U> &) { return false; }
 
 #endif /* SCRIPT_OBJECT_HPP */

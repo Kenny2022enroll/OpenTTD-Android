@@ -17,12 +17,12 @@
 /**
  * Is this a tunnel (entrance)?
  * @param t the tile that might be a tunnel
- * @pre IsTileType(t, TileType::TunnelBridge)
+ * @pre IsTileType(t, MP_TUNNELBRIDGE)
  * @return true if and only if this tile is a tunnel (entrance)
  */
 inline bool IsTunnel(Tile t)
 {
-	assert(IsTileType(t, TileType::TunnelBridge));
+	assert(IsTileType(t, MP_TUNNELBRIDGE));
 	return !HasBit(t.m5(), 7);
 }
 
@@ -33,7 +33,7 @@ inline bool IsTunnel(Tile t)
  */
 inline bool IsTunnelTile(Tile t)
 {
-	return IsTileType(t, TileType::TunnelBridge) && IsTunnel(t);
+	return IsTileType(t, MP_TUNNELBRIDGE) && IsTunnel(t);
 }
 
 TileIndex GetOtherTunnelEnd(TileIndex);
@@ -45,22 +45,21 @@ bool IsTunnelInWayDir(TileIndex tile, int z, DiagDirection dir);
  * @param t the entrance of the tunnel
  * @param o the owner of the entrance
  * @param d the direction facing out of the tunnel
- * @param road_rt The road type used in the tunnel.
- * @param tram_rt The tram type used in the tunnel.
+ * @param r the road type used in the tunnel
  */
 inline void MakeRoadTunnel(Tile t, Owner o, DiagDirection d, RoadType road_rt, RoadType tram_rt)
 {
-	SetTileType(t, TileType::TunnelBridge);
+	SetTileType(t, MP_TUNNELBRIDGE);
 	SetTileOwner(t, o);
 	t.m2() = 0;
 	t.m3() = 0;
 	t.m4() = 0;
-	t.m5() = to_underlying(TransportType::Road) << 2 | to_underlying(d);
+	t.m5() = TRANSPORT_ROAD << 2 | d;
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
-	SetRoadOwner(t, RoadTramType::Road, o);
-	if (o != OWNER_TOWN) SetRoadOwner(t, RoadTramType::Tram, o);
+	SetRoadOwner(t, RTT_ROAD, o);
+	if (o != OWNER_TOWN) SetRoadOwner(t, RTT_TRAM, o);
 	SetRoadTypes(t, road_rt, tram_rt);
 }
 
@@ -73,12 +72,12 @@ inline void MakeRoadTunnel(Tile t, Owner o, DiagDirection d, RoadType road_rt, R
  */
 inline void MakeRailTunnel(Tile t, Owner o, DiagDirection d, RailType r)
 {
-	SetTileType(t, TileType::TunnelBridge);
+	SetTileType(t, MP_TUNNELBRIDGE);
 	SetTileOwner(t, o);
 	t.m2() = 0;
 	t.m3() = 0;
 	t.m4() = 0;
-	t.m5() = to_underlying(TransportType::Rail) << 2 | to_underlying(d);
+	t.m5() = TRANSPORT_RAIL << 2 | d;
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;

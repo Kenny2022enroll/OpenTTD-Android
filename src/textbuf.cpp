@@ -16,6 +16,7 @@
 #include "gfx_type.h"
 #include "gfx_func.h"
 #include "gfx_layout.h"
+#include "window_func.h"
 
 #include "safeguards.h"
 
@@ -150,7 +151,7 @@ bool Textbuf::InsertChar(char32_t key)
  * @param marked Replace the currently marked text with the new text.
  * @param caret Move the caret to this point in the insertion string.
  * @param insert_location Position at which to insert the string.
- * @param replacement_end Replace all characters from insert_location up to this location with the new string.
+ * @param replacement_end Replace all characters from #insert_location up to this location with the new string.
  * @return True on successful change of Textbuf, or false otherwise.
  */
 bool Textbuf::InsertString(std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end)
@@ -296,13 +297,13 @@ void Textbuf::UpdateStringIter()
 /** Update pixel width of the text. */
 void Textbuf::UpdateWidth()
 {
-	this->pixels = GetStringBoundingBox(this->buf, FontSize::Normal).width;
+	this->pixels = GetStringBoundingBox(this->buf, FS_NORMAL).width;
 }
 
 /** Update pixel position of the caret. */
 void Textbuf::UpdateCaretPosition()
 {
-	const auto pos = GetCharPosInString(this->buf, this->caretpos, FontSize::Normal);
+	const auto pos = GetCharPosInString(this->buf, this->caretpos, FS_NORMAL);
 	this->caretxoffs = _current_text_dir == TD_LTR ? pos.left : pos.right;
 }
 
@@ -310,8 +311,8 @@ void Textbuf::UpdateCaretPosition()
 void Textbuf::UpdateMarkedText()
 {
 	if (this->markend != 0) {
-		const auto pos = GetCharPosInString(this->buf, this->markpos, FontSize::Normal);
-		const auto end = GetCharPosInString(this->buf, this->markend, FontSize::Normal);
+		const auto pos = GetCharPosInString(this->buf, this->markpos, FS_NORMAL);
+		const auto end = GetCharPosInString(this->buf, this->markend, FS_NORMAL);
 		this->markxoffs = std::min(pos.left, end.left);
 		this->marklength = std::max(pos.right, end.right) - this->markxoffs;
 	} else {
@@ -476,12 +477,9 @@ HandleKeyPressResult Textbuf::HandleKeyPress(char32_t key, uint16_t keycode)
 	bool edited = false;
 
 	switch (keycode) {
-		case WKC_ESC:
-			return HandleKeyPressResult::Cancel;
+		case WKC_ESC: return HKPR_CANCEL;
 
-		case WKC_RETURN:
-		case WKC_NUM_ENTER:
-			return HandleKeyPressResult::Confirm;
+		case WKC_RETURN: case WKC_NUM_ENTER: return HKPR_CONFIRM;
 
 		case (WKC_CTRL | 'V'):
 		case (WKC_SHIFT | WKC_INSERT):
@@ -507,10 +505,10 @@ HandleKeyPressResult Textbuf::HandleKeyPress(char32_t key, uint16_t keycode)
 			if (IsValidChar(key, this->afilter)) {
 				edited = this->InsertChar(key);
 			} else {
-				return HandleKeyPressResult::NotHandled;
+				return HKPR_NOT_HANDLED;
 			}
 			break;
 	}
 
-	return edited ? HandleKeyPressResult::Editing : HandleKeyPressResult::Cursor;
+	return edited ? HKPR_EDITING : HKPR_CURSOR;
 }

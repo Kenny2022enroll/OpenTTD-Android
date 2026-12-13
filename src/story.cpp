@@ -13,6 +13,7 @@
 #include "command_func.h"
 #include "company_base.h"
 #include "company_func.h"
+#include "string_func.h"
 #include "timer/timer_game_calendar.h"
 #include "tile_map.h"
 #include "goal_type.h"
@@ -21,6 +22,7 @@
 #include "gui.h"
 #include "vehicle_base.h"
 #include "game/game.hpp"
+#include "script/api/script_story_page.hpp"
 #include "script/api/script_event_types.hpp"
 #include "story_cmd.h"
 
@@ -35,7 +37,6 @@ StoryPagePool _story_page_pool("StoryPage");
 INSTANTIATE_POOL_METHODS(StoryPageElement)
 INSTANTIATE_POOL_METHODS(StoryPage)
 
-/** Delete all of our StoryPageElements. */
 StoryPage::~StoryPage()
 {
 	if (CleaningPool()) return;
@@ -60,28 +61,28 @@ static bool VerifyElementContentParameters(StoryPageID page_id, StoryPageElement
 	StoryPageButtonData button_data{ reference };
 
 	switch (type) {
-		case StoryPageElementType::Text:
+		case SPET_TEXT:
 			if (text.empty()) return false;
 			break;
-		case StoryPageElementType::Location:
+		case SPET_LOCATION:
 			if (text.empty()) return false;
 			if (!IsValidTile(tile)) return false;
 			break;
-		case StoryPageElementType::Goal:
+		case SPET_GOAL:
 			if (!Goal::IsValidID((GoalID)reference)) return false;
 			/* Reject company specific goals on global pages */
 			if (StoryPage::Get(page_id)->company == CompanyID::Invalid() && Goal::Get((GoalID)reference)->company != CompanyID::Invalid()) return false;
 			break;
-		case StoryPageElementType::ButtonPush:
+		case SPET_BUTTON_PUSH:
 			if (!button_data.ValidateColour()) return false;
 			if (!button_data.ValidateFlags()) return false;
 			return true;
-		case StoryPageElementType::ButtonTile:
+		case SPET_BUTTON_TILE:
 			if (!button_data.ValidateColour()) return false;
 			if (!button_data.ValidateFlags()) return false;
 			if (!button_data.ValidateCursor()) return false;
 			return true;
-		case StoryPageElementType::ButtonVehicle:
+		case SPET_BUTTON_VEHICLE:
 			if (!button_data.ValidateColour()) return false;
 			if (!button_data.ValidateFlags()) return false;
 			if (!button_data.ValidateCursor()) return false;
@@ -105,19 +106,19 @@ static bool VerifyElementContentParameters(StoryPageID page_id, StoryPageElement
 static void UpdateElement(StoryPageElement &pe, TileIndex tile, uint32_t reference, const EncodedString &text)
 {
 	switch (pe.type) {
-		case StoryPageElementType::Text:
+		case SPET_TEXT:
 			pe.text = text;
 			break;
-		case StoryPageElementType::Location:
+		case SPET_LOCATION:
 			pe.text = text;
 			pe.referenced_id = tile.base();
 			break;
-		case StoryPageElementType::Goal:
+		case SPET_GOAL:
 			pe.referenced_id = reference;
 			break;
-		case StoryPageElementType::ButtonPush:
-		case StoryPageElementType::ButtonTile:
-		case StoryPageElementType::ButtonVehicle:
+		case SPET_BUTTON_PUSH:
+		case SPET_BUTTON_TILE:
+		case SPET_BUTTON_VEHICLE:
 			pe.text = text;
 			pe.referenced_id = reference;
 			break;
@@ -125,126 +126,86 @@ static void UpdateElement(StoryPageElement &pe, TileIndex tile, uint32_t referen
 	}
 }
 
-/**
- * Set the button background colour.
- * @param button_colour The new background colour.
- */
+/** Set the button background colour. */
 void StoryPageButtonData::SetColour(Colours button_colour)
 {
-	assert(button_colour < Colours::End);
-	SB(this->referenced_id, 0, 8, to_underlying(button_colour));
+	assert(button_colour < COLOUR_END);
+	SB(this->referenced_id, 0, 8, button_colour);
 }
 
-/**
- * Set the button flags. See #StoryPageButtonFlags for more details.
- * @param flags The new state of flags.
- */
 void StoryPageButtonData::SetFlags(StoryPageButtonFlags flags)
 {
-	SB(this->referenced_id, 24, 8, flags.base());
+	SB(this->referenced_id, 24, 8, flags);
 }
 
-/**
- * Set the mouse cursor used while waiting for input for the button.
- * @param cursor The cursor to use.
- */
+/** Set the mouse cursor used while waiting for input for the button. */
 void StoryPageButtonData::SetCursor(StoryPageButtonCursor cursor)
 {
-	assert(cursor < StoryPageButtonCursor::End);
-	SB(this->referenced_id, 8, 8, to_underlying(cursor));
+	assert(cursor < SPBC_END);
+	SB(this->referenced_id, 8, 8, cursor);
 }
 
-/**
- * Set the type of vehicles that are accepted by the button.
- * @param vehtype The type of vehicle to accept.
- */
+/** Set the type of vehicles that are accepted by the button */
 void StoryPageButtonData::SetVehicleType(VehicleType vehtype)
 {
-	assert(vehtype == VehicleType::Invalid || vehtype < VehicleType::CompanyEnd);
-	SB(this->referenced_id, 16, 8, to_underlying(vehtype));
+	assert(vehtype == VEH_INVALID || vehtype < VEH_COMPANY_END);
+	SB(this->referenced_id, 16, 8, vehtype);
 }
 
-/**
- * Get the button background colour.
- * @return The background colour.
- */
+/** Get the button background colour. */
 Colours StoryPageButtonData::GetColour() const
 {
 	Colours colour = static_cast<Colours>(GB(this->referenced_id, 0, 8));
-	if (!IsValidColours(colour)) return Colours::Invalid;
+	if (!IsValidColours(colour)) return INVALID_COLOUR;
 	return colour;
 }
 
-/**
- * Get the button flags. See #StoryPageButtonFlags for more details.
- * @return The flags set for this button.
- */
 StoryPageButtonFlags StoryPageButtonData::GetFlags() const
 {
-	return static_cast<StoryPageButtonFlags>(GB(this->referenced_id, 24, 8));
+	return (StoryPageButtonFlags)GB(this->referenced_id, 24, 8);
 }
 
-/**
- * Get the mouse cursor used while waiting for input for the button.
- * @return The waiting for input cursor.
- */
+/** Get the mouse cursor used while waiting for input for the button. */
 StoryPageButtonCursor StoryPageButtonData::GetCursor() const
 {
 	StoryPageButtonCursor cursor = (StoryPageButtonCursor)GB(this->referenced_id, 8, 8);
-	if (!IsValidStoryPageButtonCursor(cursor)) return StoryPageButtonCursor::Invalid;
+	if (!IsValidStoryPageButtonCursor(cursor)) return INVALID_SPBC;
 	return cursor;
 }
 
-/**
- * Get the type of vehicles that are accepted by the button.
- * @return The accepted type of vehicle.
- */
+/** Get the type of vehicles that are accepted by the button */
 VehicleType StoryPageButtonData::GetVehicleType() const
 {
 	return (VehicleType)GB(this->referenced_id, 16, 8);
 }
 
-/**
- * Verify that the data stored a valid Colour value.
- * @return \c true iff the stored colour is valid.
- */
+/** Verify that the data stored a valid Colour value */
 bool StoryPageButtonData::ValidateColour() const
 {
-	return GB(this->referenced_id, 0, 8) < to_underlying(Colours::End);
+	return GB(this->referenced_id, 0, 8) < COLOUR_END;
 }
 
-/**
- * Verify that valid flags were set.
- * Some flags in #StoryPageButtonFlags can't be used together.
- * @return \c true iff the flags are valid.
- */
 bool StoryPageButtonData::ValidateFlags() const
 {
-	StoryPageButtonFlags flags = static_cast<StoryPageButtonFlags>(GB(this->referenced_id, 24, 8));
+	uint8_t flags = GB(this->referenced_id, 24, 8);
 	/* Don't allow float left and right together */
-	if (flags.All({StoryPageButtonFlag::FloatLeft, StoryPageButtonFlag::FloatRight})) return false;
+	if ((flags & SPBF_FLOAT_LEFT) && (flags & SPBF_FLOAT_RIGHT)) return false;
 	/* Don't allow undefined flags */
-	if (flags.Reset({StoryPageButtonFlag::FloatLeft, StoryPageButtonFlag::FloatRight}).Any()) return false;
+	if (flags & ~(SPBF_FLOAT_LEFT | SPBF_FLOAT_RIGHT)) return false;
 	return true;
 }
 
-/**
- * Verify that the data stores a valid #StoryPageButtonCursor value.
- * @return \c true iff the stored cursor is valid.
- */
+/** Verify that the data stores a valid StoryPageButtonCursor value */
 bool StoryPageButtonData::ValidateCursor() const
 {
-	return static_cast<StoryPageButtonCursor>(GB(this->referenced_id, 8, 8)) < StoryPageButtonCursor::End;
+	return GB(this->referenced_id, 8, 8) < SPBC_END;
 }
 
-/**
- * Verity that the data stored a valid #VehicleType value.
- * @return \c true iff the stored VehicleType is valid.
- */
+/** Verity that the data stored a valid VehicleType value */
 bool StoryPageButtonData::ValidateVehicleType() const
 {
-	VehicleType vehtype = static_cast<VehicleType>(GB(this->referenced_id, 16, 8));
-	return vehtype == VehicleType::Invalid || vehtype < VehicleType::CompanyEnd;
+	uint8_t vehtype = GB(this->referenced_id, 16, 8);
+	return vehtype == VEH_INVALID || vehtype < VEH_COMPANY_END;
 }
 
 /**
@@ -267,10 +228,10 @@ std::tuple<CommandCost, StoryPageID> CmdCreateStoryPage(DoCommandFlags flags, Co
 			_story_page_next_sort_value = 0;
 		}
 
-		StoryPage *s = StoryPage::Create(_story_page_next_sort_value, TimerGameCalendar::date, company, text);
+		StoryPage *s = new StoryPage(_story_page_next_sort_value, TimerGameCalendar::date, company, text);
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, -1);
-		if (StoryPage::GetNumItems() == 1) InvalidateWindowData(WindowClass::MainToolbar, 0);
+		InvalidateWindowClassesData(WC_STORY_BOOK, -1);
+		if (StoryPage::GetNumItems() == 1) InvalidateWindowData(WC_MAIN_TOOLBAR, 0);
 
 		_story_page_next_sort_value++;
 		return { CommandCost(), s->index };
@@ -311,10 +272,10 @@ std::tuple<CommandCost, StoryPageElementID> CmdCreateStoryPageElement(DoCommandF
 			_story_page_element_next_sort_value = 0;
 		}
 
-		StoryPageElement *pe = StoryPageElement::Create(_story_page_element_next_sort_value, type, page_id);
+		StoryPageElement *pe = new StoryPageElement(_story_page_element_next_sort_value, type, page_id);
 		UpdateElement(*pe, tile, reference, text);
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, page_id);
+		InvalidateWindowClassesData(WC_STORY_BOOK, page_id);
 
 		_story_page_element_next_sort_value++;
 		return { CommandCost(), pe->index };
@@ -345,7 +306,7 @@ CommandCost CmdUpdateStoryPageElement(DoCommandFlags flags, TileIndex tile, Stor
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		UpdateElement(*pe, tile, reference, text);
-		InvalidateWindowClassesData(WindowClass::StoryBook, pe->page);
+		InvalidateWindowClassesData(WC_STORY_BOOK, pe->page);
 	}
 
 	return CommandCost();
@@ -367,7 +328,7 @@ CommandCost CmdSetStoryPageTitle(DoCommandFlags flags, StoryPageID page_id, cons
 		StoryPage *p = StoryPage::Get(page_id);
 		p->title = text;
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, page_id);
+		InvalidateWindowClassesData(WC_STORY_BOOK, page_id);
 	}
 
 	return CommandCost();
@@ -389,7 +350,7 @@ CommandCost CmdSetStoryPageDate(DoCommandFlags flags, StoryPageID page_id, Timer
 		StoryPage *p = StoryPage::Get(page_id);
 		p->date = date;
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, page_id);
+		InvalidateWindowClassesData(WC_STORY_BOOK, page_id);
 	}
 
 	return CommandCost();
@@ -436,8 +397,8 @@ CommandCost CmdRemoveStoryPage(DoCommandFlags flags, StoryPageID page_id)
 
 		delete p;
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, -1);
-		if (StoryPage::GetNumItems() == 0) InvalidateWindowData(WindowClass::MainToolbar, 0);
+		InvalidateWindowClassesData(WC_STORY_BOOK, -1);
+		if (StoryPage::GetNumItems() == 0) InvalidateWindowData(WC_MAIN_TOOLBAR, 0);
 	}
 
 	return CommandCost();
@@ -460,7 +421,7 @@ CommandCost CmdRemoveStoryPageElement(DoCommandFlags flags, StoryPageElementID p
 
 		delete pe;
 
-		InvalidateWindowClassesData(WindowClass::StoryBook, page_id);
+		InvalidateWindowClassesData(WC_STORY_BOOK, page_id);
 	}
 
 	return CommandCost();
@@ -484,15 +445,15 @@ CommandCost CmdStoryPageButton(DoCommandFlags flags, TileIndex tile, StoryPageEl
 	if (sp->company != CompanyID::Invalid() && sp->company != _current_company) return CMD_ERROR;
 
 	switch (pe->type) {
-		case StoryPageElementType::ButtonPush:
+		case SPET_BUTTON_PUSH:
 			/* No validation required */
 			if (flags.Test(DoCommandFlag::Execute)) Game::NewEvent(new ScriptEventStoryPageButtonClick(_current_company, pe->page, page_element_id));
 			break;
-		case StoryPageElementType::ButtonTile:
+		case SPET_BUTTON_TILE:
 			if (!IsValidTile(tile)) return CMD_ERROR;
 			if (flags.Test(DoCommandFlag::Execute)) Game::NewEvent(new ScriptEventStoryPageTileSelect(_current_company, pe->page, page_element_id, tile));
 			break;
-		case StoryPageElementType::ButtonVehicle:
+		case SPET_BUTTON_VEHICLE:
 			if (!Vehicle::IsValidID(reference)) return CMD_ERROR;
 			if (flags.Test(DoCommandFlag::Execute)) Game::NewEvent(new ScriptEventStoryPageVehicleSelect(_current_company, pe->page, page_element_id, reference));
 			break;

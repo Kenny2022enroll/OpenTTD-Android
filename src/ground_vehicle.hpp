@@ -11,6 +11,7 @@
 #define GROUND_VEHICLE_HPP
 
 #include "vehicle_base.h"
+#include "vehicle_gui.h"
 #include "landscape.h"
 #include "window_func.h"
 
@@ -49,6 +50,13 @@ struct GroundVehicleCache {
 	auto operator<=>(const GroundVehicleCache &) const = default;
 };
 
+/** Ground vehicle flags. */
+enum GroundVehicleFlags : uint8_t {
+	GVF_GOINGUP_BIT              = 0,  ///< Vehicle is currently going uphill. (Cached track information for acceleration)
+	GVF_GOINGDOWN_BIT            = 1,  ///< Vehicle is currently going downhill. (Cached track information for acceleration)
+	GVF_SUPPRESS_IMPLICIT_ORDERS = 2,  ///< Disable insertion and removal of automatic orders until the vehicle completes the real order.
+};
+
 /**
  * Base class for all vehicles that move through ground.
  *
@@ -56,7 +64,7 @@ struct GroundVehicleCache {
  * These functions are not defined as pure virtual functions at this class to improve performance.
  *
  * virtual uint16_t      GetPower() const = 0;
- * virtual uint16_t GetPoweredPartPower() const = 0;
+ * virtual uint16_t      GetPoweredPartPower(const T *head) const = 0;
  * virtual uint16_t      GetWeight() const = 0;
  * virtual uint8_t        GetTractiveEffort() const = 0;
  * virtual uint8_t        GetAirDrag() const = 0;
@@ -73,15 +81,14 @@ struct GroundVehicleCache {
 template <class T, VehicleType Type>
 struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	GroundVehicleCache gcache{}; ///< Cache of often calculated values.
-	GroundVehicleFlags gv_flags{}; ///< @see GroundVehicleFlags.
+	uint16_t gv_flags = 0; ///< @see GroundVehicleFlags.
 
 	typedef GroundVehicle<T, Type> GroundVehicleBase; ///< Our type
 
 	/**
 	 * The constructor at SpecializedVehicle must be called.
-	 * @param index The index into the vehicle pool.
 	 */
-	GroundVehicle(VehicleID index) : SpecializedVehicle<T, Type>(index) {}
+	GroundVehicle() : SpecializedVehicle<T, Type>() {}
 
 	void PowerChanged();
 	void CargoChanged();
@@ -97,7 +104,8 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	{
 		/* Crashed vehicles aren't going up or down */
 		for (T *v = T::From(this); v != nullptr; v = v->Next()) {
-			v->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
+			ClrBit(v->gv_flags, GVF_GOINGUP_BIT);
+			ClrBit(v->gv_flags, GVF_GOINGDOWN_BIT);
 		}
 		return this->Vehicle::Crash(flooded);
 	}
@@ -111,9 +119,9 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 		int64_t incl = 0;
 
 		for (const T *u = T::From(this); u != nullptr; u = u->Next()) {
-			if (u->gv_flags.Test(GroundVehicleFlag::GoingUp)) {
+			if (HasBit(u->gv_flags, GVF_GOINGUP_BIT)) {
 				incl += u->gcache.cached_slope_resistance;
-			} else if (u->gv_flags.Test(GroundVehicleFlag::GoingDown)) {
+			} else if (HasBit(u->gv_flags, GVF_GOINGDOWN_BIT)) {
 				incl -= u->gcache.cached_slope_resistance;
 			}
 		}
@@ -130,7 +138,8 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline void UpdateZPositionAndInclination()
 	{
 		this->z_pos = GetSlopePixelZ(this->x_pos, this->y_pos, true);
-		this->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
+		ClrBit(this->gv_flags, GVF_GOINGUP_BIT);
+		ClrBit(this->gv_flags, GVF_GOINGDOWN_BIT);
 
 		if (T::From(this)->TileMayHaveSlopedTrack()) {
 			/* To check whether the current tile is sloped, and in which
@@ -140,7 +149,7 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 			int middle_z = GetSlopePixelZ((this->x_pos & ~TILE_UNIT_MASK) | (TILE_SIZE / 2), (this->y_pos & ~TILE_UNIT_MASK) | (TILE_SIZE / 2), true);
 
 			if (middle_z != this->z_pos) {
-				this->gv_flags.Set((middle_z > this->z_pos) ? GroundVehicleFlag::GoingUp : GroundVehicleFlag::GoingDown);
+				SetBit(this->gv_flags, (middle_z > this->z_pos) ? GVF_GOINGUP_BIT : GVF_GOINGDOWN_BIT);
 			}
 		}
 	}
@@ -156,27 +165,27 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 #if 0
 		/* The following code does this: */
 
-		if (this->gv_flags.Test(GroundVehicleFlag::GoingUp)) {
-			switch (this->GetMovingDirection()) {
-				case Direction::NE:
+		if (HasBit(this->gv_flags, GVF_GOINGUP_BIT)) {
+			switch (this->direction) {
+				case DIR_NE:
 					this->z_pos += (this->x_pos & 1) ^ 1; break;
-				case Direction::SW:
+				case DIR_SW:
 					this->z_pos += (this->x_pos & 1); break;
-				case Direction::NW:
+				case DIR_NW:
 					this->z_pos += (this->y_pos & 1) ^ 1; break;
-				case Direction::SE:
+				case DIR_SE:
 					this->z_pos += (this->y_pos & 1); break;
 				default: break;
 			}
-		} else if (this->gv_flags.Test(GroundVehicleFlag::GoingDown)) {
-			switch (this->GetMovingDirection()) {
-				case Direction::NE:
+		} else if (HasBit(this->gv_flags, GVF_GOINGDOWN_BIT)) {
+			switch (this->direction) {
+				case DIR_NE:
 					this->z_pos -= (this->x_pos & 1) ^ 1; break;
-				case Direction::SW:
+				case DIR_SW:
 					this->z_pos -= (this->x_pos & 1); break;
-				case Direction::NW:
+				case DIR_NW:
 					this->z_pos -= (this->y_pos & 1) ^ 1; break;
-				case Direction::SE:
+				case DIR_SE:
 					this->z_pos -= (this->y_pos & 1); break;
 				default: break;
 			}
@@ -186,31 +195,31 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 		 * code is full of conditional jumps. */
 #endif
 
-		/* Vehicle's Z position can change only if it has GroundVehicleFlag::GoingUp or GroundVehicleFlag::GoingDown set.
+		/* Vehicle's Z position can change only if it has GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set.
 		 * Furthermore, if this function is called once every time the vehicle's position changes,
 		 * we know the Z position changes by +/-1 at certain moments - when x_pos, y_pos is odd/even,
 		 * depending on orientation of the slope and vehicle's direction */
 
-		if (this->gv_flags.Any({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown})) {
+		if (HasBit(this->gv_flags, GVF_GOINGUP_BIT) || HasBit(this->gv_flags, GVF_GOINGDOWN_BIT)) {
 			if (T::From(this)->HasToUseGetSlopePixelZ()) {
 				/* In some cases, we have to use GetSlopePixelZ() */
 				this->z_pos = GetSlopePixelZ(this->x_pos, this->y_pos, true);
 				return;
 			}
 			/* DirToDiagDir() is a simple right shift */
-			DiagDirection dir = DirToDiagDir(this->GetMovingDirection());
+			DiagDirection dir = DirToDiagDir(this->direction);
 			/* Read variables, so the compiler knows the access doesn't trap */
 			int8_t x_pos = this->x_pos;
 			int8_t y_pos = this->y_pos;
 			/* DiagDirToAxis() is a simple mask */
-			int8_t d = DiagDirToAxis(dir) == Axis::X ? x_pos : y_pos;
+			int8_t d = DiagDirToAxis(dir) == AXIS_X ? x_pos : y_pos;
 			/* We need only the least significant bit */
 			d &= 1;
-			d ^= (int8_t)(dir == DiagDirection::NW || dir == DiagDirection::NE);
-			/* Subtraction instead of addition because we are testing for GroundVehicleFlag::GoingUp.
-			 * GroundVehicleFlag::GoingUp is used because it's bit 0, so simple AND can be used,
+			d ^= (int8_t)(dir == DIAGDIR_NW || dir == DIAGDIR_NE);
+			/* Subtraction instead of addition because we are testing for GVF_GOINGUP_BIT.
+			 * GVF_GOINGUP_BIT is used because it's bit 0, so simple AND can be used,
 			 * without any shift */
-			this->z_pos += this->gv_flags.Test(GroundVehicleFlag::GoingUp) ? d : -d;
+			this->z_pos += HasBit(this->gv_flags, GVF_GOINGUP_BIT) ? d : -d;
 		}
 
 		assert(this->z_pos == GetSlopePixelZ(this->x_pos, this->y_pos, true));
@@ -327,23 +336,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline bool IsRearDualheaded() const { return this->IsMultiheaded() && !this->IsEngine(); }
 
 	/**
-	 * Check if this vehicle can lead a train.
-	 * @return \c true iff this vehicle can lead a train.
-	 */
-	inline bool CanLeadTrain() const
-	{
-		/* NewGRFs can allow unpowered wagons to lead trains. */
-		if (this->GetEngine()->info.extra_flags.Test(ExtraEngineFlag::HasCab)) return true;
-
-		/* This might be an articulated engine. */
-		if (this->IsArticulatedPart()) {
-			return this->GetFirstEnginePart()->IsEngine();
-		}
-
-		return this->IsEngine() || this->IsRearDualheaded();
-	}
-
-	/**
 	 * Update the GUI variant of the current speed of the vehicle.
 	 * Also mark the widget dirty when that is needed, i.e. when
 	 * the speed of this vehicle has changed.
@@ -351,7 +343,7 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline void SetLastSpeed()
 	{
 		if (this->cur_speed != this->gcache.last_speed) {
-			SetWindowWidgetDirty(WindowClass::VehicleView, this->index, WID_VV_START_STOP);
+			SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 			this->gcache.last_speed = this->cur_speed;
 		}
 	}

@@ -10,6 +10,7 @@
 #include "../../stdafx.h"
 #include "script_cargo.hpp"
 #include "../../economy_func.h"
+#include "../../core/bitmath_func.hpp"
 #include "../../strings_func.h"
 #include "../../settings_type.h"
 
@@ -24,22 +25,28 @@
 
 /* static */ bool ScriptCargo::IsValidTownEffect(TownEffect towneffect_type)
 {
-	return (towneffect_type >= (TownEffect)TownAcceptanceEffect::Begin && towneffect_type < (TownEffect)TownAcceptanceEffect::End);
+	return (towneffect_type >= (TownEffect)TAE_BEGIN && towneffect_type < (TownEffect)TAE_END);
 }
 
 /* static */ std::optional<std::string> ScriptCargo::GetName(CargoType cargo_type)
 {
 	if (!IsValidCargo(cargo_type)) return std::nullopt;
 
-	CargoTypes cargotypes{cargo_type};
-	return ::StrMakeValid(::GetString(STR_JUST_CARGO_LIST, cargotypes), {});
+	return ::StrMakeValid(::GetString(STR_JUST_CARGO_LIST, 1ULL << cargo_type), {});
 }
 
 /* static */ std::optional<std::string> ScriptCargo::GetCargoLabel(CargoType cargo_type)
 {
 	if (!IsValidCargo(cargo_type)) return std::nullopt;
 	const CargoSpec *cargo = ::CargoSpec::Get(cargo_type);
-	return cargo->label.AsString();
+
+	/* cargo->label is a uint32_t packing a 4 character non-terminated string,
+	 * like "PASS", "COAL", "OIL_". New ones can be defined by NewGRFs */
+	std::string cargo_label;
+	for (uint i = 0; i < sizeof(cargo->label); i++) {
+		cargo_label.push_back(GB(cargo->label.base(), (uint8_t)(sizeof(cargo->label) - i - 1) * 8, 8));
+	}
+	return cargo_label;
 }
 
 /* static */ bool ScriptCargo::IsFreight(CargoType cargo_type)

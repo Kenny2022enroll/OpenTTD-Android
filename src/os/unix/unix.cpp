@@ -21,13 +21,8 @@
 #include <signal.h>
 #include <pthread.h>
 
-#ifdef WITH_SDL3
-#include <SDL3/SDL_clipboard.h>
-#include <SDL3/SDL_misc.h>
-#endif
-
-#if defined(__ANDROID__)
-#include <android/log.h>
+#ifdef WITH_SDL2
+#include <SDL.h>
 #endif
 
 #ifdef WITH_ICONV
@@ -140,7 +135,7 @@ static std::string convert_tofrom_fs(iconv_t convd, std::string_view name)
 	char *outbuf = buf.data();
 	iconv(convd, nullptr, nullptr, nullptr, nullptr);
 	if (iconv(convd, &inbuf, &inlen, &outbuf, &outlen) == SIZE_MAX) {
-		Debug(Facility::Misc, Severity::Critical, "[iconv] error converting '{}'. Errno {}", name, errno);
+		Debug(misc, 0, "[iconv] error converting '{}'. Errno {}", name, errno);
 		return std::string{name};
 	}
 
@@ -155,7 +150,7 @@ static std::optional<iconv_t> OpenIconv(std::string from, std::string to)
 {
 	iconv_t convd = iconv_open(from.c_str(), to.c_str());
 	if (convd == reinterpret_cast<iconv_t>(-1)) {
-		Debug(Facility::Misc, Severity::Critical, "[iconv] conversion from codeset '{}' to '{}' unsupported", from, to);
+		Debug(misc, 0, "[iconv] conversion from codeset '{}' to '{}' unsupported", from, to);
 		return std::nullopt;
 	}
 	return convd;
@@ -191,18 +186,12 @@ std::string FS2OTTD(std::string_view name)
 
 void ShowInfoI(std::string_view str)
 {
-#if defined(__ANDROID__)
-	__android_log_write(ANDROID_LOG_INFO, "OpenTTD", std::string{str}.c_str());
-#endif
 	fmt::print(stderr, "{}\n", str);
 }
 
 #if !defined(__APPLE__)
 void ShowOSErrorBox(std::string_view buf, bool)
 {
-#if defined(__ANDROID__)
-	__android_log_write(ANDROID_LOG_ERROR, "OpenTTD", std::string{buf}.c_str());
-#endif
 	/* All unix systems, except OSX. Only use escape codes on a TTY. */
 	if (isatty(fileno(stderr))) {
 		fmt::print(stderr, "\033[1;31mError: {}\033[0;39m\n", buf);
@@ -215,8 +204,8 @@ void ShowOSErrorBox(std::string_view buf, bool)
 #ifndef WITH_COCOA
 std::optional<std::string> GetClipboardContents()
 {
-#ifdef WITH_SDL3
-	if (!SDL_HasClipboardText()) return std::nullopt;
+#ifdef WITH_SDL2
+	if (SDL_HasClipboardText() == SDL_FALSE) return std::nullopt;
 
 	char *clip = SDL_GetClipboardText();
 	if (clip != nullptr) {
@@ -237,17 +226,6 @@ void OSOpenBrowser(const std::string &url)
 	/* Implementation in pre.js */
 	EM_ASM({ if (window["openttd_open_url"]) window.openttd_open_url($0, $1) }, url.data(), url.size());
 }
-#elif defined(__ANDROID__)
-void OSOpenBrowser(const std::string &url)
-{
-#ifdef WITH_SDL3
-	if (!SDL_OpenURL(url.c_str())) {
-		Debug(Facility::Misc, Severity::Critical, "Failed to open url: {}", url);
-	}
-#else
-	Debug(Facility::Misc, Severity::Critical, "Failed to open url: {}", url);
-#endif
-}
 #elif !defined( __APPLE__)
 void OSOpenBrowser(const std::string &url)
 {
@@ -259,7 +237,7 @@ void OSOpenBrowser(const std::string &url)
 	args[1] = url.c_str();
 	args[2] = nullptr;
 	execvp(args[0], const_cast<char * const *>(args));
-	Debug(Facility::Misc, Severity::Critical, "Failed to open url: {}", url);
+	Debug(misc, 0, "Failed to open url: {}", url);
 	exit(0);
 }
 #endif /* __APPLE__ */

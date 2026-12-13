@@ -5,12 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file timer_game_tick.h Definition of the tick-based game-timer. */
+/** @file timer_game_tick.h Definition of the tick-based game-timer */
 
 #ifndef TIMER_GAME_TICK_H
 #define TIMER_GAME_TICK_H
 
 #include "../gfx_type.h"
+
+#include <chrono>
 
 /**
  * Timer that represents the game-ticks. It will pause when the game is paused.
@@ -22,14 +24,12 @@ public:
 	using Ticks = int32_t; ///< The type to store ticks in
 	using TickCounter = uint64_t; ///< The type that the tick counter is stored in
 
-	/** Different levels of priority to run the timers in. */
-	enum class Priority : uint8_t {
-		None, ///< These timers can be executed in any order; the order is not relevant.
+	enum Priority : uint8_t {
+		NONE, ///< These timers can be executed in any order; the order is not relevant.
 
 		/* For all other priorities, the order is important.
 		 * For safety, you can only setup a single timer on a single priority. */
-
-		CompetitorTimeout, ///< Considering starting a new competitor/AI.
+		COMPETITOR_TIMEOUT,
 	};
 
 	struct TPeriod {
@@ -39,24 +39,14 @@ public:
 		TPeriod(Priority priority, uint value) : priority(priority), value(value)
 		{}
 
-		/**
-		 * Compare with another instance of this class.
-		 * @param other The other instance.
-		 * @return The std::strong_ordering of the comparison.
-		 */
-		constexpr auto operator<=>(const TPeriod &other) const noexcept
+		bool operator < (const TPeriod &other) const
 		{
 			/* Sort by priority before value, such that changes in value for priorities other than NONE do not change the container order */
-			if (this->priority != other.priority) return this->priority <=> other.priority;
-			return this->value <=> other.value;
+			if (this->priority != other.priority) return this->priority < other.priority;
+			return this->value < other.value;
 		}
 
-		/**
-		 * Compare with another instance of this class.
-		 * @param other The other instance.
-		 * @return \c true iff the other instance matches this value.
-		 */
-		constexpr bool operator==(const TPeriod &other) const noexcept
+		bool operator == (const TPeriod &other) const
 		{
 			return this->priority == other.priority && this->value == other.value;
 		}

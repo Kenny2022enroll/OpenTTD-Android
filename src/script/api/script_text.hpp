@@ -11,6 +11,7 @@
 #define SCRIPT_TEXT_HPP
 
 #include "script_object.hpp"
+#include "../../strings_func.h"
 #include "../../core/string_builder.hpp"
 
 #include <variant>
@@ -26,14 +27,14 @@ public:
 	 * @return A string.
 	 * @api -all
 	 */
-	virtual EncodedString GetEncodedText() const = 0;
+	virtual EncodedString GetEncodedText() = 0;
 
 	/**
 	 * Convert a #ScriptText into a decoded normal string.
 	 * @return A string.
 	 * @api -all
 	 */
-	std::string GetDecodedText() const;
+	const std::string GetDecodedText();
 };
 
 /**
@@ -44,7 +45,7 @@ class RawText : public Text {
 public:
 	RawText(const std::string &text) : text(text) {}
 
-	EncodedString GetEncodedText() const override;
+	EncodedString GetEncodedText() override;
 private:
 	const std::string text;
 };
@@ -123,7 +124,7 @@ public:
 	/**
 	 * @api -all
 	 */
-	EncodedString GetEncodedText() const override;
+	EncodedString GetEncodedText() override;
 
 	/**
 	 * @api -all
@@ -132,17 +133,17 @@ public:
 
 private:
 	using ScriptTextRef = ScriptObjectRef<ScriptText>;
-	using ScriptTextList = std::vector<const ScriptText *>;
+	using ScriptTextList = std::vector<ScriptText *>;
 	using Param = std::variant<std::monostate, SQInteger, std::string, ScriptTextRef>;
 
 	struct ParamCheck {
 		StringIndexInTab owner;
 		int idx;
-		const Param *param;
+		Param *param;
 		bool used = false;
 		std::string_view cmd;
 
-		ParamCheck(StringIndexInTab owner, int idx, const Param *param) : owner(owner), idx(idx), param(param) {}
+		ParamCheck(StringIndexInTab owner, int idx, Param *param) : owner(owner), idx(idx), param(param) {}
 
 		void Encode(StringBuilder &output, std::string_view cmd);
 	};
@@ -162,7 +163,7 @@ private:
 	 * @param params The list of parameters to fill.
 	 * @param seen_texts The list of seen ScriptText.
 	 */
-	void _FillParamList(ParamList &params, ScriptTextList &seen_texts) const;
+	void _FillParamList(ParamList &params, ScriptTextList &seen_texts);
 
 	/**
 	 * Internal function for recursive calling this function over multiple
@@ -172,7 +173,7 @@ private:
 	 * @param args The parameters to be consumed.
 	 * @param first Whether it's the first call in the recursion.
 	 */
-	void _GetEncodedText(StringBuilder &output, int &param_count, ParamSpan args, bool first) const;
+	void _GetEncodedText(StringBuilder &output, int &param_count, ParamSpan args, bool first);
 
 	/**
 	 * Set a parameter, where the value is the first item on the stack.

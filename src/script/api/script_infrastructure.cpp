@@ -92,7 +92,7 @@
 		case INFRASTRUCTURE_RAIL: {
 			Money cost;
 			uint32_t rail_total = c->infrastructure.GetRailTotal();
-			for (::RailType rt : EnumRange(::RAILTYPE_END)) {
+			for (::RailType rt = ::RAILTYPE_BEGIN; rt != ::RAILTYPE_END; rt++) {
 				cost += RailMaintenanceCost(rt, c->infrastructure.rail[rt], rail_total);
 			}
 			return cost;
@@ -105,7 +105,7 @@
 			Money cost;
 			uint32_t road_total = c->infrastructure.GetRoadTotal();
 			uint32_t tram_total = c->infrastructure.GetTramTotal();
-			for (::RoadType rt : EnumRange(::ROADTYPE_END)) {
+			for (::RoadType rt = ::ROADTYPE_BEGIN; rt != ::ROADTYPE_END; rt++) {
 				cost += RoadMaintenanceCost(rt, c->infrastructure.road[rt], RoadTypeIsRoad(rt) ? road_total : tram_total);
 			}
 			return cost;

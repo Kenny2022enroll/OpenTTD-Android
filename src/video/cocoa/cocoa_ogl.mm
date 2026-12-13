@@ -5,25 +5,22 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/**
- * @file cocoa_ogl.mm Code related to the cocoa OpengL video driver.
- *
- * @important Notice regarding all modifications!!!!!!!
- * There are certain limitations because the file is objective C++.
- * gdb has limitations.
- * C++ and objective C code can't be joined in all cases (classes stuff).
- * Read http://developer.apple.com/releasenotes/Cocoa/Objective-C++.html for more information.
- */
+/** @file cocoa_ogl.mm Code related to the cocoa OpengL video driver. */
 
-#if defined(WITH_COCOA) || defined(DOXYGEN_API)
+#ifdef WITH_COCOA
 
 #include "../../stdafx.h"
 #include "../../os/macosx/macos.h"
 
-/** Macro defined before OpenGL and GLUT includes to avoid deprecation messages. */
 #define GL_SILENCE_DEPRECATION
 
-#include "../../os/macosx/macos_objective_c.h"
+#define Rect  OTTDRect
+#define Point OTTDPoint
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+#undef Rect
+#undef Point
+
 #include "../../openttd.h"
 #include "../../debug.h"
 #include "../../core/geometry_func.hpp"
@@ -41,11 +38,16 @@
 
 static Palette _local_palette; ///< Current palette to use for drawing.
 
+
 /**
- * Platform-specific callback to get an OpenGL function pointer.
- * @param proc The name of the function.
- * @return The function pointer, or \c nullptr when it could not be found.
+ * Important notice regarding all modifications!!!!!!!
+ * There are certain limitations because the file is objective C++.
+ * gdb has limitations.
+ * C++ and objective C code can't be joined in all cases (classes stuff).
+ * Read http://developer.apple.com/releasenotes/Cocoa/Objective-C++.html for more information.
  */
+
+/** Platform-specific callback to get an OpenGL function pointer. */
 static OGLProc GetOGLProcAddressCallback(const char *proc)
 {
 	static void *dl = nullptr;
@@ -96,14 +98,14 @@ static bool _allowSoftware;
 	CGLPixelFormatAttribute attribs[] = {
 		kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
 		kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
-		kCGLPFAAlphaSize, CGLPixelFormatAttribute{},
-		kCGLPFADepthSize, CGLPixelFormatAttribute{},
+		kCGLPFAAlphaSize, (CGLPixelFormatAttribute)0,
+		kCGLPFADepthSize, (CGLPixelFormatAttribute)0,
 		kCGLPFADoubleBuffer,
 		kCGLPFAAllowOfflineRenderers,
 		kCGLPFASupportsAutomaticGraphicsSwitching,
 		kCGLPFANoRecovery,
-		_allowSoftware ? CGLPixelFormatAttribute{} : kCGLPFAAccelerated,
-		CGLPixelFormatAttribute{}
+		_allowSoftware ? (CGLPixelFormatAttribute)0 : kCGLPFAAccelerated,
+		(CGLPixelFormatAttribute)0
 	};
 
 	CGLPixelFormatObj pxfmt = nullptr;
@@ -179,7 +181,6 @@ static bool _allowSoftware;
 @end
 
 
-/** Storage for instance of the FVideoDriver_CocoaOpenGL class. */
 static FVideoDriver_CocoaOpenGL iFVideoDriver_CocoaOpenGL;
 
 
@@ -272,6 +273,7 @@ NSView *VideoDriver_CocoaOpenGL::AllocateDrawView()
 	return [ [ OTTD_CGLLayerView alloc ] initWithFrame:this->cocoaview.bounds context:this->gl_context ];
 }
 
+/** Resize the window. */
 void VideoDriver_CocoaOpenGL::AllocateBackingStore(bool force)
 {
 	if (this->window == nil || this->setup) return;
@@ -293,7 +295,6 @@ void *VideoDriver_CocoaOpenGL::GetVideoPointer()
 	CGLSetCurrentContext(this->gl_context);
 	if (BlitterFactory::GetCurrentBlitter()->NeedsAnimationBuffer()) {
 		this->anim_buffer = OpenGLBackend::Get()->GetAnimBuffer();
-		this->anim_pitch = _screen.pitch;
 	}
 	return OpenGLBackend::Get()->GetVideoBuffer();
 }
@@ -307,12 +308,11 @@ void VideoDriver_CocoaOpenGL::ReleaseVideoPointer()
 	this->dirty_rect = {};
 	_screen.dst_ptr = nullptr;
 	this->anim_buffer = nullptr;
-	this->anim_pitch = 0;
 }
 
 void VideoDriver_CocoaOpenGL::Paint()
 {
-	PerformanceMeasurer framerate(PerformanceElement::Video);
+	PerformanceMeasurer framerate(PFE_VIDEO);
 
 	if (CopyPalette(_local_palette)) {
 		Blitter *blitter = BlitterFactory::GetCurrentBlitter();
@@ -330,4 +330,4 @@ void VideoDriver_CocoaOpenGL::Paint()
 	[ CATransaction commit ];
 }
 
-#endif /* WITH_COCOA or DOXYGEN_API */
+#endif /* WITH_COCOA */

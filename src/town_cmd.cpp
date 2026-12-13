@@ -8,22 +8,18 @@
 /** @file town_cmd.cpp Handling of town tiles. */
 
 #include "stdafx.h"
-#include "bridge.h"
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
 #include "road.h"
 #include "road_internal.h" /* Cleaning up road bits */
 #include "road_cmd.h"
 #include "landscape.h"
-#include "tilearea_spiral.h"
-#include "tilearea_type.h"
 #include "viewport_func.h"
 #include "viewport_kdtree.h"
 #include "command_func.h"
 #include "company_func.h"
 #include "industry.h"
 #include "station_base.h"
-#include "station_func.h"
 #include "waypoint_base.h"
 #include "station_kdtree.h"
 #include "company_base.h"
@@ -50,6 +46,7 @@
 #include "core/random_func.hpp"
 #include "core/backup_type.hpp"
 #include "depot_base.h"
+#include "object_map.h"
 #include "object_base.h"
 #include "ai/ai.hpp"
 #include "game/game.hpp"
@@ -61,7 +58,6 @@
 #include "clear_map.h"
 #include "tree_map.h"
 #include "map_func.h"
-#include "script/api/script_event_types.hpp"
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
@@ -105,12 +101,12 @@ static bool TestTownOwnsBridge(TileIndex tile, const Town *t)
 	if (!IsTileOwner(tile, OWNER_TOWN)) return false;
 
 	TileIndex adjacent = tile + TileOffsByDiagDir(ReverseDiagDir(GetTunnelBridgeDirection(tile)));
-	bool town_owned = IsTileType(adjacent, TileType::Road) && IsTileOwner(adjacent, OWNER_TOWN) && GetTownIndex(adjacent) == t->index;
+	bool town_owned = IsTileType(adjacent, MP_ROAD) && IsTileOwner(adjacent, OWNER_TOWN) && GetTownIndex(adjacent) == t->index;
 
 	if (!town_owned) {
 		/* Or other adjacent road */
 		adjacent = tile + TileOffsByDiagDir(ReverseDiagDir(GetTunnelBridgeDirection(GetOtherTunnelBridgeEnd(tile))));
-		town_owned = IsTileType(adjacent, TileType::Road) && IsTileOwner(adjacent, OWNER_TOWN) && GetTownIndex(adjacent) == t->index;
+		town_owned = IsTileType(adjacent, MP_ROAD) && IsTileOwner(adjacent, OWNER_TOWN) && GetTownIndex(adjacent) == t->index;
 	}
 
 	return town_owned;
@@ -122,8 +118,8 @@ Town::~Town()
 
 	/* Delete town authority window
 	 * and remove from list of sorted towns */
-	CloseWindowById(WindowClass::TownView, this->index);
-	CloseWindowById(WindowClass::TownCargoGraph, this->index);
+	CloseWindowById(WC_TOWN_VIEW, this->index);
+	CloseWindowById(WC_TOWN_CARGO_GRAPH, this->index);
 
 #ifdef WITH_ASSERT
 	/* Check no industry is related to us. */
@@ -139,15 +135,15 @@ Town::~Town()
 	/* Check no tile is related to us. */
 	for (const auto tile : Map::Iterate()) {
 		switch (GetTileType(tile)) {
-			case TileType::House:
+			case MP_HOUSE:
 				assert(GetTownIndex(tile) != this->index);
 				break;
 
-			case TileType::Road:
+			case MP_ROAD:
 				assert(!HasTownOwnedRoad(tile) || GetTownIndex(tile) != this->index);
 				break;
 
-			case TileType::TunnelBridge:
+			case MP_TUNNELBRIDGE:
 				assert(!TestTownOwnsBridge(tile, this));
 				break;
 
@@ -165,7 +161,7 @@ Town::~Town()
 
 	Source src{this->index, SourceType::Town};
 	DeleteSubsidyWith(src);
-	DeleteNewGRFInspectWindow(GrfSpecFeature::FakeTowns, this->index);
+	DeleteNewGRFInspectWindow(GSF_FAKE_TOWNS, this->index);
 	CargoPacket::InvalidateAllFrom(src);
 	MarkWholeScreenDirty();
 }
@@ -174,11 +170,10 @@ Town::~Town()
 /**
  * Invalidating of the "nearest town cache" has to be done
  * after removing item from the pool.
- * @copydoc Pool::PoolItem::PostDestructor
  */
-void Town::PostDestructor([[maybe_unused]] size_t index)
+void Town::PostDestructor(size_t)
 {
-	InvalidateWindowData(WindowClass::TownDirectory, 0, TDIWD_FORCE_REBUILD);
+	InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD);
 	UpdateNearestTownForRoadTiles(false);
 
 	/* Give objects a new home! */
@@ -189,16 +184,16 @@ void Town::PostDestructor([[maybe_unused]] size_t index)
 
 /**
  * Assign the town layout.
- * @param layout The desired layout. If TownLayout::Random, we pick one based on TileHash.
+ * @param layout The desired layout. If TL_RANDOM, we pick one based on TileHash.
  */
 void Town::InitializeLayout(TownLayout layout)
 {
-	if (layout != TownLayout::Random) {
+	if (layout != TL_RANDOM) {
 		this->layout = layout;
 		return;
 	}
 
-	this->layout = static_cast<TownLayout>(TileHash(TileX(this->xy), TileY(this->xy)) % (to_underlying(TownLayout::End) - 1));
+	this->layout = static_cast<TownLayout>(TileHash(TileX(this->xy), TileY(this->xy)) % (NUM_TLS - 1));
 }
 
 /**
@@ -236,7 +231,7 @@ void Town::FillCachedName() const
  */
 Money HouseSpec::GetRemovalCost() const
 {
-	return (_price[Price::ClearHouse] * this->removal_cost) >> 8;
+	return (_price[PR_CLEAR_HOUSE] * this->removal_cost) >> 8;
 }
 
 static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes);
@@ -252,7 +247,20 @@ static TownDrawTileProc * const _town_draw_tile_procs[1] = {
 	TownDrawHouseLift
 };
 
-/** @copydoc DrawTileProc */
+/**
+ * Return a random direction
+ *
+ * @return a random direction
+ */
+static inline DiagDirection RandomDiagDir()
+{
+	return (DiagDirection)(RandomRange(DIAGDIR_END));
+}
+
+/**
+ * Draw a house and its tile. This is a tile callback routine.
+ * @param ti TileInfo of the tile to draw
+ */
 static void DrawTile_Town(TileInfo *ti)
 {
 	HouseID house_id = GetHouseType(ti->tile);
@@ -272,19 +280,19 @@ static void DrawTile_Town(TileInfo *ti)
 	/* Retrieve pointer to the draw town tile struct */
 	const DrawBuildingsTileStruct *dcts = &_town_draw_tile_data[house_id << 4 | TileHash2Bit(ti->x, ti->y) << 2 | GetHouseBuildingStage(ti->tile)];
 
-	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, Foundation::Leveled);
+	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, FOUNDATION_LEVELED);
 
 	DrawGroundSprite(dcts->ground.sprite, dcts->ground.pal);
 
 	/* If houses are invisible, do not draw the upper part */
-	if (IsInvisibilitySet(TransparencyOption::Houses)) return;
+	if (IsInvisibilitySet(TO_HOUSES)) return;
 
 	/* Add a house on top of the ground? */
 	SpriteID image = dcts->building.sprite;
 	if (image != 0) {
-		AddSortableSpriteToDraw(image, dcts->building.pal, *ti, *dcts, IsTransparencySet(TransparencyOption::Houses));
+		AddSortableSpriteToDraw(image, dcts->building.pal, *ti, *dcts, IsTransparencySet(TO_HOUSES));
 
-		if (IsTransparencySet(TransparencyOption::Houses)) return;
+		if (IsTransparencySet(TO_HOUSES)) return;
 	}
 
 	{
@@ -294,7 +302,16 @@ static void DrawTile_Town(TileInfo *ti)
 	}
 }
 
-/** @copydoc GetFoundationProc */
+static int GetSlopePixelZ_Town(TileIndex tile, uint, uint, bool)
+{
+	return GetTileMaxPixelZ(tile);
+}
+
+/**
+ * Get the foundation for a house. This is a tile callback routine.
+ * @param tile The tile to find a foundation for.
+ * @param tileh The slope of the tile.
+ */
 static Foundation GetFoundation_Town(TileIndex tile, Slope tileh)
 {
 	HouseID hid = GetHouseType(tile);
@@ -307,17 +324,17 @@ static Foundation GetFoundation_Town(TileIndex tile, Slope tileh)
 		const HouseSpec *hs = HouseSpec::Get(hid);
 		if (hs->callback_mask.Test(HouseCallbackMask::DrawFoundations)) {
 			uint32_t callback_res = GetHouseCallback(CBID_HOUSE_DRAW_FOUNDATIONS, 0, 0, hid, Town::GetByTile(tile), tile);
-			if (callback_res != CALLBACK_FAILED && !ConvertBooleanCallback(hs->grf_prop.grffile, CBID_HOUSE_DRAW_FOUNDATIONS, callback_res)) return Foundation::None;
+			if (callback_res != CALLBACK_FAILED && !ConvertBooleanCallback(hs->grf_prop.grffile, CBID_HOUSE_DRAW_FOUNDATIONS, callback_res)) return FOUNDATION_NONE;
 		}
 	}
 	return FlatteningFoundation(tileh);
 }
 
 /**
- * @copydoc AnimateTileProc
- *
+ * Animate a tile for a town.
  * Only certain houses can be animated.
  * The newhouses animation supersedes regular ones.
+ * @param tile TileIndex of the house to animate.
  */
 static void AnimateTile_Town(TileIndex tile)
 {
@@ -398,7 +415,7 @@ void Town::UpdateVirtCoord()
 
 	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeTown(this->index));
 
-	SetWindowDirty(WindowClass::TownView, this->index);
+	SetWindowDirty(WC_TOWN_VIEW, this->index);
 }
 
 /** Update the virtual coords needed to draw the town sign for all towns. */
@@ -427,10 +444,10 @@ static void ChangePopulation(Town *t, int mod)
 	t->cache.population += mod;
 	if (_generating_town) [[unlikely]] return;
 
-	InvalidateWindowData(WindowClass::TownView, t->index); // Cargo requirements may appear/vanish for small populations
+	InvalidateWindowData(WC_TOWN_VIEW, t->index); // Cargo requirements may appear/vanish for small populations
 	if (_settings_client.gui.population_in_label) t->UpdateVirtCoord();
 
-	InvalidateWindowData(WindowClass::TownDirectory, 0, TDIWD_POPULATION_CHANGE);
+	InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_POPULATION_CHANGE);
 }
 
 /**
@@ -475,7 +492,7 @@ static void RemoveNearbyStations(Town *t, TileIndex tile, BuildingFlags flags)
  */
 static void AdvanceSingleHouseConstruction(TileIndex tile)
 {
-	assert(IsTileType(tile, TileType::House));
+	assert(IsTileType(tile, MP_HOUSE));
 
 	/* Progress in construction stages */
 	IncHouseConstructionTick(tile);
@@ -508,7 +525,7 @@ static void AdvanceHouseConstruction(TileIndex tile)
 /**
  * Generate cargo for a house, scaled by the current economy scale.
  * @param t The current town.
- * @param cargo Type of cargo to generate, usually CT_PASSENGERS or CT_MAIL.
+ * @param ct Type of cargo to generate, usually CT_PASSENGERS or CT_MAIL.
  * @param amount The number of cargo units.
  * @param stations Available stations for this house.
  * @param affected_by_recession Is this cargo halved during recessions?
@@ -576,7 +593,12 @@ static void TownGenerateCargoBinomial(Town *t, TownProductionEffect tpe, uint8_t
 	}
 }
 
-/** @copydoc TileLoopProc */
+/**
+ * Tile callback function.
+ *
+ * Tile callback function. Periodic tick handler for the tiles of a town.
+ * @param tile been asked to do its stuff
+ */
 static void TileLoop_Town(TileIndex tile)
 {
 	HouseID house_id = GetHouseType(tile);
@@ -623,19 +645,19 @@ static void TileLoop_Town(TileIndex tile)
 		}
 	} else {
 		switch (_settings_game.economy.town_cargogen_mode) {
-			case TownCargoGenMode::Original:
+			case TCGM_ORIGINAL:
 				/* Original (quadratic) cargo generation algorithm */
-				TownGenerateCargoOriginal(t, TownProductionEffect::Passengers, hs->population, stations);
-				TownGenerateCargoOriginal(t, TownProductionEffect::Mail, hs->mail_generation, stations);
+				TownGenerateCargoOriginal(t, TPE_PASSENGERS, hs->population, stations);
+				TownGenerateCargoOriginal(t, TPE_MAIL, hs->mail_generation, stations);
 				break;
 
-			case TownCargoGenMode::Bitcount:
+			case TCGM_BITCOUNT:
 				/* Binomial distribution per tick, by a series of coin flips */
 				/* Reduce generation rate to a 1/4, using tile bits to spread out distribution.
 				 * As tick counter is incremented by 256 between each call, we ignore the lower 8 bits. */
 				if (GB(TimerGameTick::counter, 8, 2) == GB(tile.base(), 0, 2)) {
-					TownGenerateCargoBinomial(t, TownProductionEffect::Passengers, hs->population, stations);
-					TownGenerateCargoBinomial(t, TownProductionEffect::Mail, hs->mail_generation, stations);
+					TownGenerateCargoBinomial(t, TPE_PASSENGERS, hs->population, stations);
+					TownGenerateCargoBinomial(t, TPE_MAIL, hs->mail_generation, stations);
 				}
 				break;
 
@@ -644,7 +666,7 @@ static void TileLoop_Town(TileIndex tile)
 		}
 	}
 
-	AutoRestoreBackup cur_company(_current_company, OWNER_TOWN);
+	Backup<CompanyID> cur_company(_current_company, OWNER_TOWN);
 
 	if (hs->building_flags.Any(BUILDING_HAS_1_TILE) &&
 			t->flags.Test(TownFlag::IsGrowing) &&
@@ -682,9 +704,16 @@ static void TileLoop_Town(TileIndex tile)
 			TryBuildTownHouse(t, tile, modes);
 		}
 	}
+
+	cur_company.Restore();
 }
 
-/** @copydoc ClearTileProc */
+/**
+ * Callback function to clear a house tile.
+ * @param tile The tile to clear.
+ * @param flags Type of operation.
+ * @return The cost of this operation or an error.
+ */
 static CommandCost ClearTile_Town(TileIndex tile, DoCommandFlags flags)
 {
 	if (flags.Test(DoCommandFlag::Auto)) return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
@@ -692,7 +721,7 @@ static CommandCost ClearTile_Town(TileIndex tile, DoCommandFlags flags)
 
 	const HouseSpec *hs = HouseSpec::Get(GetHouseType(tile));
 
-	CommandCost cost(ExpensesType::Construction);
+	CommandCost cost(EXPENSES_CONSTRUCTION);
 	cost.AddCost(hs->GetRemovalCost());
 
 	int rating = hs->remove_rating_decrease;
@@ -719,7 +748,6 @@ static CommandCost ClearTile_Town(TileIndex tile, DoCommandFlags flags)
 	return cost;
 }
 
-/** @copydoc AddProducedCargoProc */
 static void AddProducedCargo_Town(TileIndex tile, CargoArray &produced)
 {
 	HouseID house_id = GetHouseType(tile);
@@ -739,12 +767,12 @@ static void AddProducedCargo_Town(TileIndex tile, CargoArray &produced)
 		}
 	} else {
 		if (hs->population > 0) {
-			for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TownProductionEffect::Passengers]) {
+			for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TPE_PASSENGERS]) {
 				produced[cs->Index()]++;
 			}
 		}
 		if (hs->mail_generation > 0) {
-			for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TownProductionEffect::Mail]) {
+			for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TPE_MAIL]) {
 				produced[cs->Index()]++;
 			}
 		}
@@ -762,7 +790,7 @@ static void AddAcceptedCargoSetMask(CargoType cargo, uint amount, CargoArray &ac
 {
 	if (!IsValidCargoType(cargo) || amount == 0) return;
 	acceptance[cargo] += amount;
-	always_accepted.Set(cargo);
+	SetBit(always_accepted, cargo);
 }
 
 /**
@@ -816,7 +844,6 @@ void AddAcceptedCargoOfHouse(TileIndex tile, HouseID house, const HouseSpec *hs,
 	}
 }
 
-/** @copydoc AddAcceptedCargoProc */
 static void AddAcceptedCargo_Town(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted)
 {
 	HouseID house = GetHouseType(tile);
@@ -836,7 +863,6 @@ CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs)
 	return acceptance;
 }
 
-/** @copydoc GetTileDescProc */
 static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 {
 	const HouseID house = GetHouseType(tile);
@@ -844,11 +870,7 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 	bool house_completed = IsHouseCompleted(tile);
 
 	td.str = hs->building_name;
-
-	/* Show if a player has protected the house, or if the house property is set for protection.
-	 * Note that houses also have a callback which overrides their property (player choice is always respected),
-	 * but it's impossible to know the possible results of the callback in runtime so it's not evaluated here. */
-	td.town_can_upgrade = !IsHousePlayerProtected(tile) && !hs->extra_flags.Test(HouseExtraFlag::BuildingIsProtected);
+	td.town_can_upgrade = !IsHouseProtected(tile);
 
 	std::array<int32_t, 1> regs100;
 	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, house_completed ? 1 : 0, 0, house, Town::GetByTile(tile), tile, regs100);
@@ -867,7 +889,7 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 	}
 
 	if (!house_completed) {
-		td.dparam = td.str.base();
+		td.dparam = td.str;
 		td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
 	}
 
@@ -877,6 +899,17 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 	}
 
 	td.owner[0] = OWNER_TOWN;
+}
+
+static TrackStatus GetTileTrackStatus_Town(TileIndex, TransportType, uint, DiagDirection)
+{
+	/* not used */
+	return 0;
+}
+
+static void ChangeTileOwner_Town(TileIndex, Owner, Owner)
+{
+	/* not used */
 }
 
 static bool GrowTown(Town *t, TownExpandModes modes);
@@ -906,7 +939,7 @@ static void TownTickHandler(Town *t)
 /** Iterate through all towns and call their tick handler. */
 void OnTick_Town()
 {
-	if (_game_mode == GameMode::Editor) return;
+	if (_game_mode == GM_EDITOR) return;
 
 	for (Town *t : Town::Iterate()) {
 		TownTickHandler(t);
@@ -920,15 +953,14 @@ void OnTick_Town()
  */
 static RoadBits GetTownRoadBits(TileIndex tile)
 {
-	if (IsRoadDepotTile(tile) || IsBayRoadStopTile(tile)) return {};
+	if (IsRoadDepotTile(tile) || IsBayRoadStopTile(tile)) return ROAD_NONE;
 
-	return GetAnyRoadBits(tile, RoadTramType::Road, true);
+	return GetAnyRoadBits(tile, RTT_ROAD, true);
 }
 
 /**
  * Get the road type that towns should build at this current moment.
  * They may have built a different type in the past.
- * @return The best road type for towns at this time.
  */
 RoadType GetTownRoadType()
 {
@@ -936,7 +968,7 @@ RoadType GetTownRoadType()
 	const RoadTypeInfo *best = nullptr;
 	const uint16_t assume_max_speed = 50;
 
-	for (RoadType rt : GetMaskForRoadTramType(RoadTramType::Road)) {
+	for (RoadType rt : GetMaskForRoadTramType(RTT_ROAD)) {
 		const RoadTypeInfo *rti = GetRoadTypeInfo(rt);
 
 		/* Can town build this road. */
@@ -963,7 +995,7 @@ RoadType GetTownRoadType()
 static TimerGameCalendar::Date GetTownRoadTypeFirstIntroductionDate()
 {
 	const RoadTypeInfo *best = nullptr;
-	for (RoadType rt : GetMaskForRoadTramType(RoadTramType::Road)) {
+	for (RoadType rt : GetMaskForRoadTramType(RTT_ROAD)) {
 		const RoadTypeInfo *rti = GetRoadTypeInfo(rt);
 
 		if (!rti->flags.Test(RoadTypeFlag::TownBuild)) continue; // Town can't build this road type.
@@ -989,11 +1021,11 @@ bool CheckTownRoadTypes()
 		ShowErrorMessage(
 			GetEncodedString(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET),
 			GetEncodedString(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION, min_date),
-			WarningLevel::Critical);
+			WL_CRITICAL);
 	} else {
 		ShowErrorMessage(
 			GetEncodedString(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL),
-			GetEncodedString(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION), WarningLevel::Critical);
+			GetEncodedString(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION), WL_CRITICAL);
 	}
 	return false;
 }
@@ -1014,8 +1046,8 @@ static bool IsNeighbourRoadTile(TileIndex tile, const DiagDirection dir, uint di
 
 	/* Lookup table for the used diff values */
 	const TileIndexDiff tid_lt[3] = {
-		TileOffsByDiagDir(ChangeDiagDir(dir, DiagDirDiff::Right90)),
-		TileOffsByDiagDir(ChangeDiagDir(dir, DiagDirDiff::Left90)),
+		TileOffsByDiagDir(ChangeDiagDir(dir, DIAGDIRDIFF_90RIGHT)),
+		TileOffsByDiagDir(ChangeDiagDir(dir, DIAGDIRDIFF_90LEFT)),
 		TileOffsByDiagDir(ReverseDiagDir(dir)),
 	};
 
@@ -1029,7 +1061,7 @@ static bool IsNeighbourRoadTile(TileIndex tile, const DiagDirection dir, uint di
 
 		/* Test for roadbit parallel to dir and facing towards the middle axis */
 		if (IsValidTile(tile + cur) &&
-				GetTownRoadBits(TileAdd(tile, cur)).Any(DiagDirToRoadBits((pos & 2) ? dir : ReverseDiagDir(dir)))) return true;
+				GetTownRoadBits(TileAdd(tile, cur)) & DiagDirToRoadBits((pos & 2) ? dir : ReverseDiagDir(dir))) return true;
 	}
 	return false;
 }
@@ -1050,30 +1082,31 @@ static bool IsRoadAllowedHere(Town *t, TileIndex tile, DiagDirection dir)
 	if (IsBridgeAbove(tile) && GetBridgeAxis(tile) == DiagDirToAxis(dir)) return false;
 
 	/* Check if there already is a road at this point? */
-	if (GetTownRoadBits(tile).None()) {
+	if (GetTownRoadBits(tile) == ROAD_NONE) {
 		/* No, try if we are able to build a road piece there.
 		 * If that fails clear the land, and if that fails exit.
 		 * This is to make sure that we can build a road here later. */
 		RoadType rt = GetTownRoadType();
-		if (Command<Commands::BuildRoad>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, (dir == DiagDirection::NW || dir == DiagDirection::SE) ? ROAD_Y : ROAD_X, rt, {}, t->index).Failed() &&
-				Command<Commands::LandscapeClear>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Failed()) {
+		if (Command<CMD_BUILD_ROAD>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, (dir == DIAGDIR_NW || dir == DIAGDIR_SE) ? ROAD_Y : ROAD_X, rt, DRD_NONE, t->index).Failed() &&
+				Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Failed()) {
 			return false;
 		}
 	}
 
-	Slope cur_slope = _settings_game.construction.build_on_slopes ? std::get<Slope>(GetFoundationSlope(tile)) : GetTileSlope(tile);
-	bool ret = !IsNeighbourRoadTile(tile, dir, t->layout == TownLayout::Original ? 1 : 2);
+	Slope cur_slope = _settings_game.construction.build_on_slopes ? std::get<0>(GetFoundationSlope(tile)) : GetTileSlope(tile);
+	bool ret = !IsNeighbourRoadTile(tile, dir, t->layout == TL_ORIGINAL ? 1 : 2);
 	if (cur_slope == SLOPE_FLAT) return ret;
 
 	/* If the tile is not a slope in the right direction, then
 	 * maybe terraform some. */
-	Slope desired_slope = (dir == DiagDirection::NW || dir == DiagDirection::SE) ? SLOPE_NW : SLOPE_NE;
+	Slope desired_slope = (dir == DIAGDIR_NW || dir == DIAGDIR_SE) ? SLOPE_NW : SLOPE_NE;
 	if (desired_slope != cur_slope && ComplementSlope(desired_slope) != cur_slope) {
 		if (Chance16(1, 8)) {
 			CommandCost res = CMD_ERROR;
 			if (!_generating_world && Chance16(1, 10)) {
-				res = ExtractCommandCost(Command<Commands::TerraformLand>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater},
-						tile, Chance16(1, 16) ? cur_slope : ComplementSlope(RemoveSteepSlope(RemoveHalftileSlope(cur_slope))), false));
+				/* Note: Do not replace "^ SLOPE_ELEVATED" with ComplementSlope(). The slope might be steep. */
+				res = std::get<0>(Command<CMD_TERRAFORM_LAND>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater},
+						tile, Chance16(1, 16) ? cur_slope : cur_slope ^ SLOPE_ELEVATED, false));
 			}
 			if (res.Failed() && Chance16(1, 3)) {
 				/* We can consider building on the slope, though. */
@@ -1089,9 +1122,9 @@ static bool TerraformTownTile(TileIndex tile, Slope edges, bool dir)
 {
 	assert(tile < Map::Size());
 
-	CommandCost r = ExtractCommandCost(Command<Commands::TerraformLand>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, edges, dir));
-	if (r.Failed() || r.GetCost() >= (_price[Price::Terraform] + 2) * 8) return false;
-	Command<Commands::TerraformLand>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater, DoCommandFlag::Execute}, tile, edges, dir);
+	CommandCost r = std::get<0>(Command<CMD_TERRAFORM_LAND>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, edges, dir));
+	if (r.Failed() || r.GetCost() >= (_price[PR_TERRAFORM] + 2) * 8) return false;
+	Command<CMD_TERRAFORM_LAND>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater, DoCommandFlag::Execute}, tile, edges, dir);
 	return true;
 }
 
@@ -1100,7 +1133,7 @@ static void LevelTownLand(TileIndex tile)
 	assert(tile < Map::Size());
 
 	/* Don't terraform if land is plain or if there's a house there. */
-	if (IsTileType(tile, TileType::House)) return;
+	if (IsTileType(tile, MP_HOUSE)) return;
 	Slope tileh = GetTileSlope(tile);
 	if (tileh == SLOPE_FLAT) return;
 
@@ -1122,19 +1155,19 @@ static RoadBits GetTownRoadGridElement(Town *t, TileIndex tile, DiagDirection di
 {
 	/* align the grid to the downtown */
 	TileIndexDiffC grid_pos = TileIndexToTileIndexDiffC(t->xy, tile); // Vector from downtown to the tile
-	RoadBits rcmd{};
+	RoadBits rcmd = ROAD_NONE;
 
 	switch (t->layout) {
 		default: NOT_REACHED();
 
-		case TownLayout::Grid2x2:
-			if ((grid_pos.x % 3) == 0) rcmd.Set(ROAD_Y);
-			if ((grid_pos.y % 3) == 0) rcmd.Set(ROAD_X);
+		case TL_2X2_GRID:
+			if ((grid_pos.x % 3) == 0) rcmd |= ROAD_Y;
+			if ((grid_pos.y % 3) == 0) rcmd |= ROAD_X;
 			break;
 
-		case TownLayout::Grid3x3:
-			if ((grid_pos.x % 4) == 0) rcmd.Set(ROAD_Y);
-			if ((grid_pos.y % 4) == 0) rcmd.Set(ROAD_X);
+		case TL_3X3_GRID:
+			if ((grid_pos.x % 4) == 0) rcmd |= ROAD_Y;
+			if ((grid_pos.y % 4) == 0) rcmd |= ROAD_X;
 			break;
 	}
 
@@ -1145,24 +1178,24 @@ static RoadBits GetTownRoadGridElement(Town *t, TileIndex tile, DiagDirection di
 
 	switch (GetTileSlope(tile)) {
 		default:       rb_template = ROAD_ALL; break;
-		case SLOPE_W:  rb_template = {RoadBit::NW, RoadBit::SW}; break;
-		case SLOPE_SW: rb_template = ROAD_Y | RoadBit::SW; break;
-		case SLOPE_S:  rb_template = {RoadBit::SW, RoadBit::SE}; break;
-		case SLOPE_SE: rb_template = ROAD_X | RoadBit::SE; break;
-		case SLOPE_E:  rb_template = {RoadBit::SE, RoadBit::NE}; break;
-		case SLOPE_NE: rb_template = ROAD_Y | RoadBit::NE; break;
-		case SLOPE_N:  rb_template = {RoadBit::NE, RoadBit::NW}; break;
-		case SLOPE_NW: rb_template = ROAD_X | RoadBit::NW; break;
+		case SLOPE_W:  rb_template = ROAD_NW | ROAD_SW; break;
+		case SLOPE_SW: rb_template = ROAD_Y  | ROAD_SW; break;
+		case SLOPE_S:  rb_template = ROAD_SW | ROAD_SE; break;
+		case SLOPE_SE: rb_template = ROAD_X  | ROAD_SE; break;
+		case SLOPE_E:  rb_template = ROAD_SE | ROAD_NE; break;
+		case SLOPE_NE: rb_template = ROAD_Y  | ROAD_NE; break;
+		case SLOPE_N:  rb_template = ROAD_NE | ROAD_NW; break;
+		case SLOPE_NW: rb_template = ROAD_X  | ROAD_NW; break;
 		case SLOPE_STEEP_W:
 		case SLOPE_STEEP_S:
 		case SLOPE_STEEP_E:
 		case SLOPE_STEEP_N:
-			rb_template = {};
+			rb_template = ROAD_NONE;
 			break;
 	}
 
 	/* Stop if the template is compatible to the growth dir */
-	if (DiagDirToRoadBits(ReverseDiagDir(dir)).Any(rb_template)) return rb_template;
+	if (DiagDirToRoadBits(ReverseDiagDir(dir)) & rb_template) return rb_template;
 	/* If not generate a straight road in the direction of the growth */
 	return DiagDirToRoadBits(dir) | DiagDirToRoadBits(ReverseDiagDir(dir));
 }
@@ -1175,7 +1208,6 @@ static RoadBits GetTownRoadGridElement(Town *t, TileIndex tile, DiagDirection di
  *
  * @param t The current town.
  * @param tile The target tile for the extra house.
- * @param modes The parts of the town that are being grown.
  * @return true if an extra house has been added.
  */
 static bool GrowTownWithExtraHouse(Town *t, TileIndex tile, TownExpandModes modes)
@@ -1186,13 +1218,13 @@ static bool GrowTownWithExtraHouse(Town *t, TileIndex tile, TownExpandModes mode
 	uint counter = 0; // counts the house neighbour tiles
 
 	/* Check the tiles E,N,W and S of the current tile for houses */
-	for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+	for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; dir++) {
 		/* Count both void and house tiles for checking whether there
 		 * are enough houses in the area. This to make it likely that
 		 * houses get build up to the edge of the map. */
 		switch (GetTileType(TileAddByDiagDir(tile, dir))) {
-			case TileType::House:
-			case TileType::Void:
+			case MP_HOUSE:
+			case MP_VOID:
 				counter++;
 				break;
 
@@ -1219,7 +1251,7 @@ static bool GrowTownWithExtraHouse(Town *t, TileIndex tile, TownExpandModes mode
 static bool GrowTownWithRoad(const Town *t, TileIndex tile, RoadBits rcmd)
 {
 	RoadType rt = GetTownRoadType();
-	return Command<Commands::BuildRoad>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, rcmd, rt, {}, t->index).Succeeded();
+	return Command<CMD_BUILD_ROAD>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile, rcmd, rt, DRD_NONE, t->index).Succeeded();
 }
 
 /**
@@ -1242,12 +1274,12 @@ static bool CanRoadContinueIntoNextTile(const Town *t, const TileIndex tile, con
 	if (!IsValidTile(next_tile)) return false;
 
 	/* If the next tile is a bridge or tunnel, allow if it's continuing in the same direction. */
-	if (IsTileType(next_tile, TileType::TunnelBridge)) {
-		return GetTunnelBridgeTransportType(next_tile) == TransportType::Road && GetTunnelBridgeDirection(next_tile) == road_dir;
+	if (IsTileType(next_tile, MP_TUNNELBRIDGE)) {
+		return GetTunnelBridgeTransportType(next_tile) == TRANSPORT_ROAD && GetTunnelBridgeDirection(next_tile) == road_dir;
 	}
 
 	/* If the next tile is a station, allow if it's a road station facing the proper direction. Otherwise return false. */
-	if (IsTileType(next_tile, TileType::Station)) {
+	if (IsTileType(next_tile, MP_STATION)) {
 		/* If the next tile is a road station, allow if it can be entered by the new tunnel/bridge, otherwise disallow. */
 		if (IsDriveThroughStopTile(next_tile)) return GetDriveThroughStopAxis(next_tile) == DiagDirToAxis(road_dir);
 		if (IsBayRoadStopTile(next_tile)) return GetBayRoadStopDir(next_tile) == ReverseDiagDir(road_dir);
@@ -1255,16 +1287,16 @@ static bool CanRoadContinueIntoNextTile(const Town *t, const TileIndex tile, con
 	}
 
 	/* If the next tile is a road depot, allow if it's facing the right way. */
-	if (IsTileType(next_tile, TileType::Road)) {
+	if (IsTileType(next_tile, MP_ROAD)) {
 		return IsRoadDepot(next_tile) && GetRoadDepotDirection(next_tile) == ReverseDiagDir(road_dir);
 	}
 
 	/* If the next tile is a railroad track, check if towns are allowed to build level crossings.
 	 * If level crossing are not allowed, reject the construction. Else allow DoCommand to determine if the rail track is buildable. */
-	if (IsTileType(next_tile, TileType::Railway) && !_settings_game.economy.allow_town_level_crossings) return false;
+	if (IsTileType(next_tile, MP_RAILWAY) && !_settings_game.economy.allow_town_level_crossings) return false;
 
 	/* If a road tile can be built, the construction is allowed. */
-	return Command<Commands::BuildRoad>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, next_tile, rcmd, rt, {}, t->index).Succeeded();
+	return Command<CMD_BUILD_ROAD>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, next_tile, rcmd, rt, DRD_NONE, t->index).Succeeded();
 }
 
 /**
@@ -1279,7 +1311,7 @@ static bool CanRoadContinueIntoNextTile(const Town *t, const TileIndex tile, con
  */
 static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDirection bridge_dir)
 {
-	assert(bridge_dir < DiagDirection::End);
+	assert(bridge_dir < DIAGDIR_END);
 
 	const Slope slope = GetTileSlope(tile);
 
@@ -1289,7 +1321,7 @@ static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDi
 	if (slope != SLOPE_FLAT && slope & InclinedSlope(bridge_dir)) return false;
 
 	/* Assure that the bridge is connectable to the start side */
-	if (!GetTownRoadBits(TileAddByDiagDir(tile, ReverseDiagDir(bridge_dir))).Any(DiagDirToRoadBits(bridge_dir))) return false;
+	if (!(GetTownRoadBits(TileAddByDiagDir(tile, ReverseDiagDir(bridge_dir))) & DiagDirToRoadBits(bridge_dir))) return false;
 
 	/* We are in the right direction */
 	uint bridge_length = 0;       // This value stores the length of the possible bridge
@@ -1311,7 +1343,7 @@ static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDi
 				return false;
 			}
 			bridge_tile += delta;
-		} while (IsValidTile(bridge_tile) && ((IsWaterTile(bridge_tile) && !IsSea(bridge_tile)) || IsPlainRailTile(bridge_tile) || (IsNormalRoadTile(bridge_tile) && GetDisallowedRoadDirections(bridge_tile).Any())));
+		} while (IsValidTile(bridge_tile) && ((IsWaterTile(bridge_tile) && !IsSea(bridge_tile)) || IsPlainRailTile(bridge_tile) || (IsNormalRoadTile(bridge_tile) && GetDisallowedRoadDirections(bridge_tile) != DRD_NONE)));
 	} else {
 		do {
 			if (bridge_length++ >= max_bridge_length) {
@@ -1319,7 +1351,7 @@ static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDi
 				return false;
 			}
 			bridge_tile += delta;
-		} while (IsValidTile(bridge_tile) && (IsWaterTile(bridge_tile) || IsPlainRailTile(bridge_tile) || (IsNormalRoadTile(bridge_tile) && GetDisallowedRoadDirections(bridge_tile).Any())));
+		} while (IsValidTile(bridge_tile) && (IsWaterTile(bridge_tile) || IsPlainRailTile(bridge_tile) || (IsNormalRoadTile(bridge_tile) && GetDisallowedRoadDirections(bridge_tile) != DRD_NONE)));
 	}
 
 	/* Don't allow a bridge where the start and end tiles are adjacent with no span between. */
@@ -1335,20 +1367,20 @@ static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDi
 			if (!IsBridgeTile(search)) continue;
 
 			/* Only consider road bridges. */
-			if (GetTunnelBridgeTransportType(search) != TransportType::Road) continue;
+			if (GetTunnelBridgeTransportType(search) != TRANSPORT_ROAD) continue;
 
 			/* If the bridge is facing the same direction as the proposed bridge, we've found a redundant bridge. */
 			if (GetTileSlope(search) & InclinedSlope(ReverseDiagDir(bridge_dir))) return false;
 		}
 	}
 
-	RoadType rt = GetTownRoadType();
 	for (uint8_t times = 0; times <= 22; times++) {
 		uint8_t bridge_type = RandomRange(MAX_BRIDGES - 1);
 
 		/* Can we actually build the bridge? */
-		if (Command<Commands::BuildBridge>::Do(CommandFlagsToDCFlags(GetCommandFlags<Commands::BuildBridge>()), tile, bridge_tile, TransportType::Road, bridge_type, INVALID_RAILTYPE, rt).Succeeded()) {
-			Command<Commands::BuildBridge>::Do(CommandFlagsToDCFlags(GetCommandFlags<Commands::BuildBridge>()).Set(DoCommandFlag::Execute), tile, bridge_tile, TransportType::Road, bridge_type, INVALID_RAILTYPE, rt);
+		RoadType rt = GetTownRoadType();
+		if (Command<CMD_BUILD_BRIDGE>::Do(CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_BRIDGE>()), tile, bridge_tile, TRANSPORT_ROAD, bridge_type, rt).Succeeded()) {
+			Command<CMD_BUILD_BRIDGE>::Do(CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_BRIDGE>()).Set(DoCommandFlag::Execute), tile, bridge_tile, TRANSPORT_ROAD, bridge_type, rt);
 			return true;
 		}
 	}
@@ -1368,7 +1400,7 @@ static bool GrowTownWithBridge(const Town *t, const TileIndex tile, const DiagDi
  */
 static bool GrowTownWithTunnel(const Town *t, const TileIndex tile, const DiagDirection tunnel_dir)
 {
-	assert(tunnel_dir < DiagDirection::End);
+	assert(tunnel_dir < DIAGDIR_END);
 
 	Slope slope = GetTileSlope(tile);
 
@@ -1376,7 +1408,7 @@ static bool GrowTownWithTunnel(const Town *t, const TileIndex tile, const DiagDi
 	if (slope != InclinedSlope(tunnel_dir)) return false;
 
 	/* Assure that the tunnel is connectable to the start side */
-	if (!GetTownRoadBits(TileAddByDiagDir(tile, ReverseDiagDir(tunnel_dir))).Any(DiagDirToRoadBits(tunnel_dir))) return false;
+	if (!(GetTownRoadBits(TileAddByDiagDir(tile, ReverseDiagDir(tunnel_dir))) & DiagDirToRoadBits(tunnel_dir))) return false;
 
 	const TileIndexDiff delta = TileOffsByDiagDir(tunnel_dir);
 	int max_tunnel_length = 0;
@@ -1417,8 +1449,8 @@ static bool GrowTownWithTunnel(const Town *t, const TileIndex tile, const DiagDi
 
 	/* Attempt to build the tunnel. Return false if it fails to let the town build a road instead. */
 	RoadType rt = GetTownRoadType();
-	if (Command<Commands::BuildTunnel>::Do(CommandFlagsToDCFlags(GetCommandFlags<Commands::BuildTunnel>()), tile, TransportType::Road, INVALID_RAILTYPE, rt).Succeeded()) {
-		Command<Commands::BuildTunnel>::Do(CommandFlagsToDCFlags(GetCommandFlags<Commands::BuildTunnel>()).Set(DoCommandFlag::Execute), tile, TransportType::Road, INVALID_RAILTYPE, rt);
+	if (Command<CMD_BUILD_TUNNEL>::Do(CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_TUNNEL>()), tile, TRANSPORT_ROAD, rt).Succeeded()) {
+		Command<CMD_BUILD_TUNNEL>::Do(CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_TUNNEL>()).Set(DoCommandFlag::Execute), tile, TRANSPORT_ROAD, rt);
 		return true;
 	}
 
@@ -1440,7 +1472,7 @@ static inline bool RoadTypesAllowHouseHere(TileIndex t)
 		TileIndex cur_tile = t + ToTileIndexDiff(ptr);
 		if (!IsValidTile(cur_tile)) continue;
 
-		if (!(IsTileType(cur_tile, TileType::Road) || IsAnyRoadStopTile(cur_tile))) continue;
+		if (!(IsTileType(cur_tile, MP_ROAD) || IsAnyRoadStopTile(cur_tile))) continue;
 		allow = true;
 
 		RoadType road_rt = GetRoadTypeRoad(cur_tile);
@@ -1459,7 +1491,7 @@ static inline bool RoadTypesAllowHouseHere(TileIndex t)
  */
 static bool TownCanGrowRoad(TileIndex tile)
 {
-	if (!IsTileType(tile, TileType::Road)) return true;
+	if (!IsTileType(tile, MP_ROAD)) return true;
 
 	/* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
 	RoadType rt = GetRoadTypeRoad(tile);
@@ -1468,7 +1500,6 @@ static bool TownCanGrowRoad(TileIndex tile)
 
 /**
  * Check if the town is allowed to build roads.
- * @param modes The configuration of the town growth.
  * @return true If the town is allowed to build roads.
  */
 static inline bool TownAllowedToBuildRoads(TownExpandModes modes)
@@ -1476,11 +1507,11 @@ static inline bool TownAllowedToBuildRoads(TownExpandModes modes)
 	return modes.Test(TownExpandMode::Roads);
 }
 
-/** The possible states of town growth. */
+/* The possible states of town growth. */
 enum class TownGrowthResult {
-	Succeed, ///< The town has grown.
-	SearchStopped, ///< There is a reason not to try growing the town now.
-	Continue, ///< The town hasn't grown yet, but try again.
+	Succeed,
+	SearchStopped,
+	Continue,
 };
 
 /**
@@ -1488,33 +1519,32 @@ enum class TownGrowthResult {
  * There are at the moment 3 possible way's for
  * the town expansion:
  *  @li Generate a random tile and check if there is a road allowed
- *  @li TownLayout::Original
- *  @li TownLayout::BetterRoads
+ *  @li TL_ORIGINAL
+ *  @li TL_BETTER_ROADS
  *  @li Check if the town geometry allows a road and which one
- *  @li TownLayout::Grid2x2
- *  @li TownLayout::Grid3x3
+ *  @li TL_2X2_GRID
+ *  @li TL_3X3_GRID
  *  @li Forbid roads, only build houses
  *
  * @param tile_ptr The current tile
  * @param cur_rb The current tiles RoadBits
  * @param target_dir The target road dir
  * @param t1 The current town
- * @param modes The parts of the town that are being grown.
  * @return Result so far.
  */
 static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, DiagDirection target_dir, Town *t1, TownExpandModes modes)
 {
-	RoadBits rcmd{}; // RoadBits for the road construction command
+	RoadBits rcmd = ROAD_NONE;  // RoadBits for the road construction command
 	TileIndex tile = *tile_ptr; // The main tile on which we base our growth
 
 	assert(tile < Map::Size());
 
-	if (cur_rb.None()) {
+	if (cur_rb == ROAD_NONE) {
 		/* Tile has no road.
 		 * We will return TownGrowthResult::SearchStopped to say that this is the last iteration. */
 
 		if (!TownAllowedToBuildRoads(modes)) return TownGrowthResult::SearchStopped;
-		if (!_settings_game.economy.allow_town_level_crossings && IsTileType(tile, TileType::Railway)) return TownGrowthResult::SearchStopped;
+		if (!_settings_game.economy.allow_town_level_crossings && IsTileType(tile, MP_RAILWAY)) return TownGrowthResult::SearchStopped;
 
 		/* Remove hills etc */
 		if (!_settings_game.construction.build_on_slopes || Chance16(1, 6)) LevelTownLand(tile);
@@ -1523,21 +1553,21 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 		switch (t1->layout) {
 			default: NOT_REACHED();
 
-			case TownLayout::Grid3x3:
-			case TownLayout::Grid2x2:
+			case TL_3X3_GRID:
+			case TL_2X2_GRID:
 				rcmd = GetTownRoadGridElement(t1, tile, target_dir);
-				if (rcmd.None()) return TownGrowthResult::SearchStopped;
+				if (rcmd == ROAD_NONE) return TownGrowthResult::SearchStopped;
 				break;
 
-			case TownLayout::BetterRoads:
-			case TownLayout::Original:
+			case TL_BETTER_ROADS:
+			case TL_ORIGINAL:
 				if (!IsRoadAllowedHere(t1, tile, target_dir)) return TownGrowthResult::SearchStopped;
 
 				DiagDirection source_dir = ReverseDiagDir(target_dir);
 
 				if (Chance16(1, 4)) {
 					/* Randomize a new target dir */
-					do target_dir = RandomRange(DiagDirection::End); while (target_dir == source_dir);
+					do target_dir = RandomDiagDir(); while (target_dir == source_dir);
 				}
 
 				if (!IsRoadAllowedHere(t1, TileAddByDiagDir(tile, target_dir), target_dir)) {
@@ -1546,8 +1576,8 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 					if (target_dir != ReverseDiagDir(source_dir)) return TownGrowthResult::SearchStopped;
 
 					/* Return if neither side of the new road is a house */
-					if (!IsTileType(TileAddByDiagDir(tile, ChangeDiagDir(target_dir, DiagDirDiff::Right90)), TileType::House) &&
-							!IsTileType(TileAddByDiagDir(tile, ChangeDiagDir(target_dir, DiagDirDiff::Left90)), TileType::House)) {
+					if (!IsTileType(TileAddByDiagDir(tile, ChangeDiagDir(target_dir, DIAGDIRDIFF_90RIGHT)), MP_HOUSE) &&
+							!IsTileType(TileAddByDiagDir(tile, ChangeDiagDir(target_dir, DIAGDIRDIFF_90LEFT)), MP_HOUSE)) {
 						return TownGrowthResult::SearchStopped;
 					}
 
@@ -1559,7 +1589,7 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 				break;
 		}
 
-	} else if (target_dir < DiagDirection::End && !cur_rb.Any(DiagDirToRoadBits(ReverseDiagDir(target_dir)))) {
+	} else if (target_dir < DIAGDIR_END && !(cur_rb & DiagDirToRoadBits(ReverseDiagDir(target_dir)))) {
 		if (!TownCanGrowRoad(tile)) return TownGrowthResult::Continue;
 
 		if (!TownAllowedToBuildRoads(modes)) return TownGrowthResult::SearchStopped;
@@ -1570,13 +1600,13 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 		switch (t1->layout) {
 			default: NOT_REACHED();
 
-			case TownLayout::Grid3x3:
-			case TownLayout::Grid2x2:
+			case TL_3X3_GRID:
+			case TL_2X2_GRID:
 				rcmd = GetTownRoadGridElement(t1, tile, target_dir);
 				break;
 
-			case TownLayout::BetterRoads:
-			case TownLayout::Original:
+			case TL_BETTER_ROADS:
+			case TL_ORIGINAL:
 				rcmd = DiagDirToRoadBits(ReverseDiagDir(target_dir));
 				break;
 		}
@@ -1585,8 +1615,8 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 		/* Reached a tunnel/bridge? Then continue at the other side of it, unless
 		 * it is the starting tile. Half the time, we stay on this side then.*/
-		if (IsTileType(tile, TileType::TunnelBridge)) {
-			if (GetTunnelBridgeTransportType(tile) == TransportType::Road && (target_dir != DiagDirection::End || Chance16(1, 2))) {
+		if (IsTileType(tile, MP_TUNNELBRIDGE)) {
+			if (GetTunnelBridgeTransportType(tile) == TRANSPORT_ROAD && (target_dir != DIAGDIR_END || Chance16(1, 2))) {
 				*tile_ptr = GetOtherTunnelBridgeEnd(tile);
 			}
 			return TownGrowthResult::Continue;
@@ -1594,11 +1624,11 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 		/* Possibly extend the road in a direction.
 		 * Randomize a direction and if it has a road, bail out. */
-		target_dir = RandomRange(DiagDirection::End);
+		target_dir = RandomDiagDir();
 		RoadBits target_rb = DiagDirToRoadBits(target_dir);
 		TileIndex house_tile; // position of a possible house
 
-		if (cur_rb.Any(target_rb)) {
+		if (cur_rb & target_rb) {
 			/* If it's a road turn possibly build a house in a corner.
 			 * Use intersection with straight road as an indicator
 			 * that we randomised corner house position.
@@ -1610,23 +1640,23 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 			/* Check whether it is a turn and if so determine
 			 * position of the corner tile */
-			switch (cur_rb.base()) {
-				case ROAD_N.base():
-					house_tile = TileAddByDir(tile, Direction::S);
+			switch (cur_rb) {
+				case ROAD_N:
+					house_tile = TileAddByDir(tile, DIR_S);
 					break;
-				case ROAD_S.base():
-					house_tile = TileAddByDir(tile, Direction::N);
+				case ROAD_S:
+					house_tile = TileAddByDir(tile, DIR_N);
 					break;
-				case ROAD_E.base():
-					house_tile = TileAddByDir(tile, Direction::W);
+				case ROAD_E:
+					house_tile = TileAddByDir(tile, DIR_W);
 					break;
-				case ROAD_W.base():
-					house_tile = TileAddByDir(tile, Direction::E);
+				case ROAD_W:
+					house_tile = TileAddByDir(tile, DIR_E);
 					break;
 				default:
 					return TownGrowthResult::Continue; // not a turn
 			}
-			target_dir = DiagDirection::End;
+			target_dir = DIAGDIR_END;
 		} else {
 			house_tile = TileAddByDiagDir(tile, target_dir);
 		}
@@ -1638,28 +1668,28 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 		TownGrowthResult result = TownGrowthResult::Continue;
 
-		if (target_dir != DiagDirection::End && TownAllowedToBuildRoads(modes)) {
+		if (target_dir != DIAGDIR_END && TownAllowedToBuildRoads(modes)) {
 			switch (t1->layout) {
 				default: NOT_REACHED();
 
-				case TownLayout::Grid3x3: // Use 2x2 grid afterwards!
+				case TL_3X3_GRID: // Use 2x2 grid afterwards!
 					if (GrowTownWithExtraHouse(t1, TileAddByDiagDir(house_tile, target_dir), modes)) {
 						result = TownGrowthResult::Succeed;
 					}
 					[[fallthrough]];
 
-				case TownLayout::Grid2x2:
+				case TL_2X2_GRID:
 					rcmd = GetTownRoadGridElement(t1, tile, target_dir);
-					allow_house = !rcmd.Any(target_rb);
+					allow_house = (rcmd & target_rb) == ROAD_NONE;
 					break;
 
-				case TownLayout::BetterRoads: // Use original afterwards!
+				case TL_BETTER_ROADS: // Use original afterwards!
 					if (GrowTownWithExtraHouse(t1, TileAddByDiagDir(house_tile, target_dir), modes)) {
 						result = TownGrowthResult::Succeed;
 					}
 					[[fallthrough]];
 
-				case TownLayout::Original:
+				case TL_ORIGINAL:
 					/* Allow a house at the edge. 60% chance or
 					 * always ok if no road allowed. */
 					rcmd = target_rb;
@@ -1672,7 +1702,7 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 		if (allow_house) {
 			/* Build a house, but not if there already is a house there. */
-			if (!IsTileType(house_tile, TileType::House)) {
+			if (!IsTileType(house_tile, MP_HOUSE)) {
 				/* Level the land if possible */
 				if (Chance16(1, 6)) LevelTownLand(house_tile);
 
@@ -1693,7 +1723,7 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
 
 	/* Make the roads look nicer */
 	rcmd = CleanUpRoadBits(tile, rcmd);
-	if (rcmd.None()) return TownGrowthResult::SearchStopped;
+	if (rcmd == ROAD_NONE) return TownGrowthResult::SearchStopped;
 
 	/* Only use the target direction for bridges and tunnels to ensure they're connected.
 	 * The target_dir is as computed previously according to town layout, so
@@ -1716,7 +1746,6 @@ static TownGrowthResult GrowTownInTile(TileIndex *tile_ptr, RoadBits cur_rb, Dia
  * This only checks trivial but often cases.
  * @param tile Start tile for road.
  * @param dir Direction for road to follow or build.
- * @param modes The parts of the town that are being grown.
  * @return true If road is or can be connected in the specified direction.
  */
 static bool CanFollowRoad(TileIndex tile, DiagDirection dir, TownExpandModes modes)
@@ -1729,18 +1758,18 @@ static bool CanFollowRoad(TileIndex tile, DiagDirection dir, TownExpandModes mod
 	if (TownAllowedToBuildRoads(modes)) {
 		/* Check whether a road connection exists or can be build. */
 		switch (GetTileType(target_tile)) {
-			case TileType::Road:
-				return target_rb.Any();
+			case MP_ROAD:
+				return target_rb != ROAD_NONE;
 
-			case TileType::Station:
+			case MP_STATION:
 				return IsDriveThroughStopTile(target_tile);
 
-			case TileType::TunnelBridge:
-				return GetTunnelBridgeTransportType(target_tile) == TransportType::Road;
+			case MP_TUNNELBRIDGE:
+				return GetTunnelBridgeTransportType(target_tile) == TRANSPORT_ROAD;
 
-			case TileType::House:
-			case TileType::Industry:
-			case TileType::Object:
+			case MP_HOUSE:
+			case MP_INDUSTRY:
+			case MP_OBJECT:
 				return false;
 
 			default:
@@ -1751,7 +1780,7 @@ static bool CanFollowRoad(TileIndex tile, DiagDirection dir, TownExpandModes mod
 		/* Check whether a road connection already exists,
 		 * and it leads somewhere else. */
 		RoadBits back_rb = DiagDirToRoadBits(ReverseDiagDir(dir));
-		return target_rb.Any(back_rb) && target_rb.Reset(back_rb).Any();
+		return (target_rb & back_rb) != 0 && (target_rb & ~back_rb) != 0;
 	}
 }
 
@@ -1759,7 +1788,6 @@ static bool CanFollowRoad(TileIndex tile, DiagDirection dir, TownExpandModes mod
  * Try to grow a town at a given road tile.
  * @param t The town to grow.
  * @param tile The road tile to try growing from.
- * @param modes The parts of the town that are being grown.
  * @return true if we successfully expanded the town.
  */
 static bool GrowTownAtRoad(Town *t, TileIndex tile, TownExpandModes modes)
@@ -1767,7 +1795,7 @@ static bool GrowTownAtRoad(Town *t, TileIndex tile, TownExpandModes modes)
 	/* Special case.
 	 * @see GrowTownInTile Check the else if
 	 */
-	DiagDirection target_dir = DiagDirection::End; // The direction in which we want to extend the town
+	DiagDirection target_dir = DIAGDIR_END; // The direction in which we want to extend the town
 
 	assert(tile < Map::Size());
 
@@ -1776,12 +1804,12 @@ static bool GrowTownAtRoad(Town *t, TileIndex tile, TownExpandModes modes)
 	 * them a little handicap. */
 	int iterations;
 	switch (t->layout) {
-		case TownLayout::BetterRoads:
+		case TL_BETTER_ROADS:
 			iterations = 10 + t->cache.num_houses * 2 / 9;
 			break;
 
-		case TownLayout::Grid3x3:
-		case TownLayout::Grid2x2:
+		case TL_3X3_GRID:
+		case TL_2X2_GRID:
 			iterations = 10 + t->cache.num_houses * 1 / 9;
 			break;
 
@@ -1806,35 +1834,35 @@ static bool GrowTownAtRoad(Town *t, TileIndex tile, TownExpandModes modes)
 
 		/* Exclude the source position from the bitmask
 		 * and return if no more road blocks available */
-		if (IsValidDiagDirection(target_dir)) cur_rb.Reset(DiagDirToRoadBits(ReverseDiagDir(target_dir)));
-		if (cur_rb.None()) return false;
+		if (IsValidDiagDirection(target_dir)) cur_rb &= ~DiagDirToRoadBits(ReverseDiagDir(target_dir));
+		if (cur_rb == ROAD_NONE) return false;
 
-		if (IsTileType(tile, TileType::TunnelBridge)) {
+		if (IsTileType(tile, MP_TUNNELBRIDGE)) {
 			/* Only build in the direction away from the tunnel or bridge. */
 			target_dir = ReverseDiagDir(GetTunnelBridgeDirection(tile));
 		} else {
 			/* Select a random bit from the blockmask, walk a step
 			 * and continue the search from there. */
 			do {
-				if (cur_rb.None()) return false;
+				if (cur_rb == ROAD_NONE) return false;
 				RoadBits target_bits;
 				do {
-					target_dir = RandomRange(DiagDirection::End);
+					target_dir = RandomDiagDir();
 					target_bits = DiagDirToRoadBits(target_dir);
-				} while (!cur_rb.Any(target_bits));
-				cur_rb.Reset(target_bits);
+				} while (!(cur_rb & target_bits));
+				cur_rb &= ~target_bits;
 			} while (!CanFollowRoad(tile, target_dir, modes));
 		}
 		tile = TileAddByDiagDir(tile, target_dir);
 
-		if (IsTileType(tile, TileType::Road) && !IsRoadDepot(tile) && HasTileRoadType(tile, RoadTramType::Road)) {
+		if (IsTileType(tile, MP_ROAD) && !IsRoadDepot(tile) && HasTileRoadType(tile, RTT_ROAD)) {
 			/* Don't allow building over roads of other cities */
-			if (IsRoadOwner(tile, RoadTramType::Road, OWNER_TOWN) && Town::GetByTile(tile) != t) {
+			if (IsRoadOwner(tile, RTT_ROAD, OWNER_TOWN) && Town::GetByTile(tile) != t) {
 				return false;
-			} else if (IsRoadOwner(tile, RoadTramType::Road, OWNER_NONE) && _game_mode == GameMode::Editor) {
+			} else if (IsRoadOwner(tile, RTT_ROAD, OWNER_NONE) && _game_mode == GM_EDITOR) {
 				/* If we are in the SE, and this road-piece has no town owner yet, it just found an
 				 * owner :) (happy happy happy road now) */
-				SetRoadOwner(tile, RoadTramType::Road, OWNER_TOWN);
+				SetRoadOwner(tile, RTT_ROAD, OWNER_TOWN);
 				SetTownIndex(tile, t->index);
 			}
 		}
@@ -1858,13 +1886,12 @@ static RoadBits GenRandomRoadBits()
 	uint a = GB(r, 0, 2);
 	uint b = GB(r, 8, 2);
 	if (a == b) b ^= 2;
-	return static_cast<RoadBits>((RoadBits{RoadBit::NW}.base() << a) + (RoadBits{RoadBit::NW}.base() << b));
+	return (RoadBits)((ROAD_NW << a) + (ROAD_NW << b));
 }
 
 /**
  * Grow the town.
  * @param t The town to grow
- * @param modes The parts of the town that are being grown.
  * @return true if we successfully grew the town with a road or house.
  */
 static bool GrowTown(Town *t, TownExpandModes modes)
@@ -1886,14 +1913,15 @@ static bool GrowTown(Town *t, TownExpandModes modes)
 	};
 
 	/* Current "company" is a town */
-	AutoRestoreBackup cur_company(_current_company, OWNER_TOWN);
+	Backup<CompanyID> cur_company(_current_company, OWNER_TOWN);
 
 	TileIndex tile = t->xy; // The tile we are working with ATM
 
 	/* Find a road that we can base the construction on. */
 	for (const auto &ptr : _town_coord_mod) {
-		if (GetTownRoadBits(tile).Any()) {
+		if (GetTownRoadBits(tile) != ROAD_NONE) {
 			bool success = GrowTownAtRoad(t, tile, modes);
+			cur_company.Restore();
 			return success;
 		}
 		tile = TileAdd(tile, ToTileIndexDiff(ptr));
@@ -1905,10 +1933,11 @@ static bool GrowTown(Town *t, TownExpandModes modes)
 		tile = t->xy;
 		for (const auto &ptr : _town_coord_mod) {
 			/* Only work with plain land that not already has a house */
-			if (!IsTileType(tile, TileType::House) && IsTileFlat(tile)) {
-				if (Command<Commands::LandscapeClear>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Succeeded()) {
+			if (!IsTileType(tile, MP_HOUSE) && IsTileFlat(tile)) {
+				if (Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Succeeded()) {
 					RoadType rt = GetTownRoadType();
-					Command<Commands::BuildRoad>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto}, tile, GenRandomRoadBits(), rt, {}, t->index);
+					Command<CMD_BUILD_ROAD>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto}, tile, GenRandomRoadBits(), rt, DRD_NONE, t->index);
+					cur_company.Restore();
 					return true;
 				}
 			}
@@ -1916,6 +1945,7 @@ static bool GrowTown(Town *t, TownExpandModes modes)
 		}
 	}
 
+	cur_company.Restore();
 	return false;
 }
 
@@ -1972,7 +2002,7 @@ void UpdateTownRadius(Town *t)
  */
 void UpdateTownMaxPass(Town *t)
 {
-	for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TownProductionEffect::Passengers]) {
+	for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TPE_PASSENGERS]) {
 		uint32_t production = ScaleByCargoScale(t->cache.population >> 3, true);
 		if (production == 0) continue;
 
@@ -1980,7 +2010,7 @@ void UpdateTownMaxPass(Town *t)
 		supplied.history[LAST_MONTH].production = production;
 	}
 
-	for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TownProductionEffect::Mail]) {
+	for (const CargoSpec *cs : CargoSpec::town_production_cargoes[TPE_MAIL]) {
 		uint32_t production = ScaleByCargoScale(t->cache.population >> 4, true);
 		if (production == 0) continue;
 
@@ -2025,12 +2055,12 @@ static void DoCreateTown(Town *t, TileIndex tile, uint32_t townnameparts, TownSi
 	/* Set the default cargo requirement for town growth */
 	switch (_settings_game.game_creation.landscape) {
 		case LandscapeType::Arctic:
-			if (FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect::Food) != nullptr) t->goal[TownAcceptanceEffect::Food] = TOWN_GROWTH_WINTER;
+			if (FindFirstCargoWithTownAcceptanceEffect(TAE_FOOD) != nullptr) t->goal[TAE_FOOD] = TOWN_GROWTH_WINTER;
 			break;
 
 		case LandscapeType::Tropic:
-			if (FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect::Food) != nullptr) t->goal[TownAcceptanceEffect::Food] = TOWN_GROWTH_DESERT;
-			if (FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect::Water) != nullptr) t->goal[TownAcceptanceEffect::Water] = TOWN_GROWTH_DESERT;
+			if (FindFirstCargoWithTownAcceptanceEffect(TAE_FOOD) != nullptr) t->goal[TAE_FOOD] = TOWN_GROWTH_DESERT;
+			if (FindFirstCargoWithTownAcceptanceEffect(TAE_WATER) != nullptr) t->goal[TAE_WATER] = TOWN_GROWTH_DESERT;
 			break;
 
 		default:
@@ -2039,7 +2069,7 @@ static void DoCreateTown(Town *t, TileIndex tile, uint32_t townnameparts, TownSi
 
 	t->fund_buildings_months = 0;
 
-	t->ratings.fill(RATING_INITIAL);
+	for (uint i = 0; i != MAX_COMPANIES; i++) t->ratings[i] = RATING_INITIAL;
 
 	t->have_ratings = {};
 	t->exclusivity = CompanyID::Invalid();
@@ -2057,10 +2087,10 @@ static void DoCreateTown(Town *t, TileIndex tile, uint32_t townnameparts, TownSi
 
 	t->larger_town = city;
 
-	int x = to_underlying(size) * 16 + 3;
-	if (size == TownSize::Random) x = (Random() & 0xF) + 8;
+	int x = (int)size * 16 + 3;
+	if (size == TSZ_RANDOM) x = (Random() & 0xF) + 8;
 	/* Don't create huge cities when founding town in-game */
-	if (city && (!manual || _game_mode == GameMode::Editor)) x *= _settings_game.economy.initial_city_size;
+	if (city && (!manual || _game_mode == GM_EDITOR)) x *= _settings_game.economy.initial_city_size;
 
 	t->cache.num_houses += x;
 	UpdateTownRadius(t);
@@ -2071,7 +2101,7 @@ static void DoCreateTown(Town *t, TileIndex tile, uint32_t townnameparts, TownSi
 	} while (--i);
 
 	t->UpdateVirtCoord();
-	InvalidateWindowData(WindowClass::TownDirectory, 0, TDIWD_FORCE_REBUILD);
+	InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD);
 
 	t->cache.num_houses -= x;
 	UpdateTownRadius(t);
@@ -2090,16 +2120,16 @@ static CommandCost TownCanBePlacedHere(TileIndex tile, bool check_surrounding)
 {
 	/* Check if too close to the edge of map */
 	if (DistanceFromEdge(tile) < 12) {
-		return CommandCost(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
+		return CommandCost(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
 	}
 
 	/* Check distance to all other towns. */
-	if (IsCloseToTown(tile, _settings_game.economy.town_min_distance)) {
+	if (IsCloseToTown(tile, 20)) {
 		return CommandCost(STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN);
 	}
 
 	/* Can only build on clear flat areas, possibly with trees. */
-	if ((!IsTileType(tile, TileType::Clear) && !IsTileType(tile, TileType::Trees)) || !IsTileFlat(tile)) {
+	if ((!IsTileType(tile, MP_CLEAR) && !IsTileType(tile, MP_TREES)) || !IsTileFlat(tile)) {
 		return CommandCost(STR_ERROR_SITE_UNSUITABLE);
 	}
 
@@ -2114,14 +2144,14 @@ static CommandCost TownCanBePlacedHere(TileIndex tile, bool check_surrounding)
 			if (counter == VALID_TILE_GOAL) break;
 
 			switch (GetTileType(t)) {
-				case TileType::Clear:
+				case MP_CLEAR:
 					/* Don't allow rough tiles, as they are likely wetlands. */
-					if (GetClearGround(t) == ClearGround::Rough) continue;
+					if (GetClearGround(t) == CLEAR_ROUGH) continue;
 					break;
 
-				case TileType::Trees:
+				case MP_TREES:
 					/* Don't allow rough trees, as they are likely wetlands. */
-					if (GetTreeGround(t) == TreeGround::Rough) continue;
+					if (GetTreeGround(t) == TREE_GROUND_ROUGH) continue;
 					break;
 
 				default:
@@ -2135,7 +2165,7 @@ static CommandCost TownCanBePlacedHere(TileIndex tile, bool check_surrounding)
 		if (counter < VALID_TILE_GOAL) return CommandCost(STR_ERROR_SITE_UNSUITABLE);
 	}
 
-	return CommandCost(ExpensesType::Other);
+	return CommandCost(EXPENSES_OTHER);
 }
 
 /**
@@ -2143,7 +2173,7 @@ static CommandCost TownCanBePlacedHere(TileIndex tile, bool check_surrounding)
  * @param name The name to check.
  * @return true if the name is unique
  */
-static bool IsUniqueTownName(std::string_view name)
+static bool IsUniqueTownName(const std::string &name)
 {
 	for (const Town *t : Town::Iterate()) {
 		if (!t->name.empty() && t->name == name) return false;
@@ -2168,15 +2198,15 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 {
 	TownNameParams par(_settings_game.game_creation.town_name);
 
-	if (size >= TownSize::End) return { CMD_ERROR, 0, TownID::Invalid() };
-	if (layout >= TownLayout::End) return { CMD_ERROR, 0, TownID::Invalid() };
+	if (size >= TSZ_END) return { CMD_ERROR, 0, TownID::Invalid() };
+	if (layout >= NUM_TLS) return { CMD_ERROR, 0, TownID::Invalid() };
 
 	/* Some things are allowed only in the scenario editor and for game scripts. */
-	if (_game_mode != GameMode::Editor && _current_company != OWNER_DEITY) {
-		if (_settings_game.economy.found_town == TownFounding::Forbidden) return { CMD_ERROR, 0, TownID::Invalid() };
-		if (size == TownSize::Large) return { CMD_ERROR, 0, TownID::Invalid() };
+	if (_game_mode != GM_EDITOR && _current_company != OWNER_DEITY) {
+		if (_settings_game.economy.found_town == TF_FORBIDDEN) return { CMD_ERROR, 0, TownID::Invalid() };
+		if (size == TSZ_LARGE) return { CMD_ERROR, 0, TownID::Invalid() };
 		if (random_location) return { CMD_ERROR, 0, TownID::Invalid() };
-		if (_settings_game.economy.found_town != TownFounding::CustomLayout && layout != _settings_game.economy.town_layout) {
+		if (_settings_game.economy.found_town != TF_CUSTOM_LAYOUT && layout != _settings_game.economy.town_layout) {
 			return { CMD_ERROR, 0, TownID::Invalid() };
 		}
 	} else if (_current_company == OWNER_DEITY && random_location) {
@@ -2201,11 +2231,12 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 		if (ret.Failed()) return { ret, 0, TownID::Invalid() };
 	}
 
-	static const EnumIndexArray<uint8_t, TownSize, TownSize::End> town_price_mult = {15, 25, 40, 25};
-	static const EnumIndexArray<uint8_t, TownSize, TownSize::End> city_price_mult = {20, 35, 55, 35};
+	static const uint8_t price_mult[][TSZ_RANDOM + 1] = {{ 15, 25, 40, 25 }, { 20, 35, 55, 35 }};
+	/* multidimensional arrays have to have defined length of non-first dimension */
+	static_assert(lengthof(price_mult[0]) == 4);
 
-	CommandCost cost(ExpensesType::Other, _price[Price::BuildTown]);
-	uint8_t mult = city ? city_price_mult[size] : town_price_mult[size];
+	CommandCost cost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]);
+	uint8_t mult = price_mult[city][size];
 
 	cost.MultiplyCost(mult);
 
@@ -2213,20 +2244,20 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 	TownID new_town = TownID::Invalid();
 	if (flags.Test(DoCommandFlag::Execute)) {
 		if (cost.GetCost() > GetAvailableMoneyForCommand()) {
-			return { CommandCost(ExpensesType::Other), cost.GetCost(), TownID::Invalid() };
+			return { CommandCost(EXPENSES_OTHER), cost.GetCost(), TownID::Invalid() };
 		}
 
 		Backup<bool> old_generating_world(_generating_world, true);
-		bool road_pending = UpdateNearestTownForRoadTiles(true);
+		UpdateNearestTownForRoadTiles(true);
 		Town *t;
 		if (random_location) {
 			t = CreateRandomTown(20, townnameparts, size, city, layout);
 		} else {
-			t = Town::Create(tile);
+			t = new Town(tile);
 			DoCreateTown(t, tile, townnameparts, size, city, layout, true);
 		}
 
-		if (road_pending) UpdateNearestTownForRoadTiles(false);
+		UpdateNearestTownForRoadTiles(false);
 		old_generating_world.Restore();
 
 		if (t == nullptr) return { CommandCost(STR_ERROR_NO_SPACE_FOR_TOWN), 0, TownID::Invalid() };
@@ -2238,7 +2269,7 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 			t->UpdateVirtCoord();
 		}
 
-		if (_game_mode != GameMode::Editor) {
+		if (_game_mode != GM_EDITOR) {
 			/* 't' can't be nullptr since 'random' is false outside scenedit */
 			assert(!random_location);
 
@@ -2267,9 +2298,9 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 static TileIndex AlignTileToGrid(TileIndex tile, TownLayout layout)
 {
 	switch (layout) {
-		case TownLayout::Grid2x2: return TileXY(TileX(tile) - TileX(tile) % 3, TileY(tile) - TileY(tile) % 3);
-		case TownLayout::Grid3x3: return TileXY(TileX(tile) & ~3, TileY(tile) & ~3);
-		default: return tile;
+		case TL_2X2_GRID: return TileXY(TileX(tile) - TileX(tile) % 3, TileY(tile) - TileY(tile) % 3);
+		case TL_3X3_GRID: return TileXY(TileX(tile) & ~3, TileY(tile) & ~3);
+		default:          return tile;
 	}
 }
 
@@ -2285,9 +2316,9 @@ static TileIndex AlignTileToGrid(TileIndex tile, TownLayout layout)
 static bool IsTileAlignedToGrid(TileIndex tile, TownLayout layout)
 {
 	switch (layout) {
-		case TownLayout::Grid2x2: return TileX(tile) % 3 == 0 && TileY(tile) % 3 == 0;
-		case TownLayout::Grid3x3: return TileX(tile) % 4 == 0 && TileY(tile) % 4 == 0;
-		default: return true;
+		case TL_2X2_GRID: return TileX(tile) % 3 == 0 && TileY(tile) % 3 == 0;
+		case TL_3X3_GRID: return TileX(tile) % 4 == 0 && TileY(tile) % 4 == 0;
+		default:          return true;
 	}
 }
 
@@ -2307,12 +2338,12 @@ static TileIndex FindNearestGoodCoastalTownSpot(TileIndex tile, TownLayout layou
 {
 	for (auto coast : SpiralTileSequence(tile, 40)) {
 		/* Find nearest land tile */
-		if (!IsTileType(coast, TileType::Clear)) continue;
+		if (!IsTileType(coast, MP_CLEAR)) continue;
 
 		TileIndex furthest = INVALID_TILE;
 		uint max_dist = 0;
 		for (auto test : SpiralTileSequence(coast, 10)) {
-			if (!IsTileType(test, TileType::Clear) || !IsTileFlat(test) || !IsTileAlignedToGrid(test, layout)) continue;
+			if (!IsTileType(test, MP_CLEAR) || !IsTileFlat(test) || !IsTileAlignedToGrid(test, layout)) continue;
 			if (TownCanBePlacedHere(test, true).Failed()) continue;
 
 			uint dist = GetClosestWaterDistance(test, true);
@@ -2354,7 +2385,7 @@ HouseZones GetClimateMaskForLandscape()
  */
 static Town *CreateRandomTown(uint attempts, uint32_t townnameparts, TownSize size, bool city, TownLayout layout)
 {
-	assert(_game_mode == GameMode::Editor || _generating_world); // These are the preconditions for Commands::DeleteTown
+	assert(_game_mode == GM_EDITOR || _generating_world); // These are the preconditions for CMD_DELETE_TOWN
 
 	if (!Town::CanAllocateItem()) return nullptr;
 
@@ -2364,13 +2395,13 @@ static Town *CreateRandomTown(uint attempts, uint32_t townnameparts, TownSize si
 
 		/* If we tried to place the town on water, find a suitable land tile nearby.
 		 * Otherwise, evaluate the land tile. */
-		if (IsTileType(tile, TileType::Water)) {
+		if (IsTileType(tile, MP_WATER)) {
 			tile = FindNearestGoodCoastalTownSpot(tile, layout);
 			if (tile == INVALID_TILE) continue;
 		} else if (TownCanBePlacedHere(tile, true).Failed()) continue;
 
 		/* Allocate a town struct */
-		Town *t = Town::Create(tile);
+		Town *t = new Town(tile);
 
 		DoCreateTown(t, tile, townnameparts, size, city, layout, false);
 
@@ -2378,8 +2409,9 @@ static Town *CreateRandomTown(uint attempts, uint32_t townnameparts, TownSize si
 		 * placement is so bad it couldn't grow at all */
 		if (t->cache.population > 0) return t;
 
-		AutoRestoreBackup cur_company(_current_company, OWNER_TOWN);
-		[[maybe_unused]] CommandCost rc = Command<Commands::DeleteTown>::Do(DoCommandFlag::Execute, t->index);
+		Backup<CompanyID> cur_company(_current_company, OWNER_TOWN);
+		[[maybe_unused]] CommandCost rc = Command<CMD_DELETE_TOWN>::Do(DoCommandFlag::Execute, t->index);
+		cur_company.Restore();
 		assert(rc.Succeeded());
 
 		/* We already know that we can allocate a single town when
@@ -2429,7 +2461,7 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 	uint32_t townnameparts;
 	TownNames town_names;
 
-	SetGeneratingWorldProgress(GenWorldProgress::Towns, total);
+	SetGeneratingWorldProgress(GWP_TOWN, total);
 
 	/* Pre-populate the town names list with the names of any towns already on the map */
 	for (const Town *town : Town::Iterate()) {
@@ -2445,11 +2477,11 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 	 * We would not like the system to lock up just because the user wanted 100 cities on a 64*64 map, would we? */
 	do {
 		bool city = (_settings_game.economy.larger_towns != 0 && ((city_random_offset + current_number) % _settings_game.economy.larger_towns) == 0);
-		IncreaseGeneratingWorldProgress(GenWorldProgress::Towns);
+		IncreaseGeneratingWorldProgress(GWP_TOWN);
 		/* Get a unique name for the town. */
 		if (!GenerateTownName(_random, &townnameparts, &town_names)) continue;
 		/* try 20 times to create a random-sized town for the first loop. */
-		if (CreateRandomTown(20, townnameparts, TownSize::Random, city, layout) != nullptr) current_number++; // If creation was successful, raise a flag.
+		if (CreateRandomTown(20, townnameparts, TSZ_RANDOM, city, layout) != nullptr) current_number++; // If creation was successful, raise a flag.
 	} while (--total);
 
 	town_names.clear();
@@ -2462,48 +2494,18 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 	/* If current_number is still zero at this point, it means that not a single town has been created.
 	 * So give it a last try, but now more aggressive */
 	if (GenerateTownName(_random, &townnameparts) &&
-			CreateRandomTown(10000, townnameparts, TownSize::Random, _settings_game.economy.larger_towns != 0, layout) != nullptr) {
+			CreateRandomTown(10000, townnameparts, TSZ_RANDOM, _settings_game.economy.larger_towns != 0, layout) != nullptr) {
 		return true;
 	}
 
 	/* If there are no towns at all and we are generating new game, bail out */
-	if (Town::GetNumItems() == 0 && _game_mode != GameMode::Editor) {
-		ShowErrorMessage(GetEncodedString(STR_ERROR_COULD_NOT_CREATE_TOWN), {}, WarningLevel::Critical);
+	if (Town::GetNumItems() == 0 && _game_mode != GM_EDITOR) {
+		ShowErrorMessage(GetEncodedString(STR_ERROR_COULD_NOT_CREATE_TOWN), {}, WL_CRITICAL);
 	}
 
 	return false;  // we are still without a town? we failed, simply
 }
 
-/**
- * Try to generate a named town around a tile.
- * @param target_tile Target tile.
- * @param size The preset size of the town.
- * @param city Should we create a city?
- * @param layout The road layout of the town.
- * @param name Town name.
- * @return town or nullptr.
- */
-Town *TryGenerateNamedTownAroundTile(TileIndex target_tile, TownSize size, bool city, TownLayout layout, std::string_view name)
-{
-	if (!Town::CanAllocateItem() || name.empty() || Utf8StringLength(name) >= MAX_LENGTH_TOWN_NAME_CHARS || !IsUniqueTownName(name)) {
-		return nullptr;
-	}
-
-	/* Try founding on the target tile, and if that doesn't work, find the nearest suitable tile up to 16 tiles away.
-	 * The target might be on water, blocked somehow, or on a steep slope that can't be terraformed by the founding command. */
-	for (TileIndex tile : SpiralTileSequence(target_tile, 16, 0, 0)) {
-		CommandCost ret = TownCanBePlacedHere(tile, false);
-		if (ret.Failed()) continue;
-
-		Town *t = Town::Create(tile);
-		t->name = name;
-		DoCreateTown(t, tile, 0, size, city, layout, true);
-
-		return t;
-	}
-
-	return nullptr;
-}
 
 /**
  * Returns the bit corresponding to the town zone of the specified tile.
@@ -2533,12 +2535,12 @@ HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile)
  * @param stage The current construction stage of the house.
  * @param type The type of house.
  * @param random_bits Random bits for newgrf houses to use.
- * @param is_protected Whether a player has marked the house as protected from the town upgrading it.
+ * @param is_protected Whether the house is protected from the town upgrading it.
  * @pre The house can be built here.
  */
 static inline void ClearMakeHouseTile(TileIndex tile, Town *t, uint8_t counter, uint8_t stage, HouseID type, uint8_t random_bits, bool is_protected)
 {
-	[[maybe_unused]] CommandCost cc = Command<Commands::LandscapeClear>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile);
+	[[maybe_unused]] CommandCost cc = Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile);
 	assert(cc.Succeeded());
 
 	IncreaseBuildingCount(t, type);
@@ -2551,13 +2553,13 @@ static inline void ClearMakeHouseTile(TileIndex tile, Town *t, uint8_t counter, 
 
 /**
  * Write house information into the map. For multi-tile houses, all tiles are marked.
- * @param tile The tile to build on. If a multi-tile house, this is the northern-most tile.
- * @param t The town related to this house
+ * @param town The town related to this house
+ * @param t The tile to build on. If a multi-tile house, this is the northern-most tile.
  * @param counter The counter of the construction stage.
- * @param type The type of house.
  * @param stage The current construction stage.
+ * @param The type of house.
  * @param random_bits Random bits for newgrf houses to use.
- * @param is_protected Whether a player has marked the house as protected from the town upgrading it.
+ * @param is_protected Whether the house is protected from the town upgrading it.
  * @pre The house can be built here.
  */
 static void MakeTownHouse(TileIndex tile, Town *t, uint8_t counter, uint8_t stage, HouseID type, uint8_t random_bits, bool is_protected)
@@ -2595,7 +2597,7 @@ static inline bool CanBuildHouseHere(TileIndex tile, bool noslope)
 	if (IsBridgeAbove(tile)) return false;
 
 	/* can we clear the land? */
-	return Command<Commands::LandscapeClear>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Succeeded();
+	return Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, tile).Succeeded();
 }
 
 
@@ -2631,7 +2633,7 @@ static bool CheckFree2x2Area(TileIndex tile, int z, bool noslope)
 	/* we need to check this tile too because we can be at different tile now */
 	if (!CheckBuildHouseSameZ(tile, z, noslope)) return false;
 
-	for (DiagDirection d : EnumRange(DiagDirection::SE, DiagDirection::End)) {
+	for (DiagDirection d = DIAGDIR_SE; d < DIAGDIR_END; d++) {
 		tile += TileOffsByDiagDir(d);
 		if (!CheckBuildHouseSameZ(tile, z, noslope)) return false;
 	}
@@ -2644,7 +2646,6 @@ static bool CheckFree2x2Area(TileIndex tile, int z, bool noslope)
  * Checks if the current town layout allows building here.
  * @param t The town.
  * @param tile The tile to check.
- * @param modes The parts of the town that are being grown.
  * @return true iff town layout allows building here.
  * @note see layouts
  */
@@ -2658,11 +2659,11 @@ static inline bool TownLayoutAllowsHouseHere(Town *t, TileIndex tile, TownExpand
 	TileIndexDiffC grid_pos = TileIndexToTileIndexDiffC(t->xy, tile);
 
 	switch (t->layout) {
-		case TownLayout::Grid2x2:
+		case TL_2X2_GRID:
 			if ((grid_pos.x % 3) == 0 || (grid_pos.y % 3) == 0) return false;
 			break;
 
-		case TownLayout::Grid3x3:
+		case TL_3X3_GRID:
 			if ((grid_pos.x % 4) == 0 || (grid_pos.y % 4) == 0) return false;
 			break;
 
@@ -2678,7 +2679,6 @@ static inline bool TownLayoutAllowsHouseHere(Town *t, TileIndex tile, TownExpand
  * Checks if the current town layout allows a 2x2 building here.
  * @param t The town.
  * @param tile The tile to check.
- * @param modes The parts of the town that are being grown.
  * @return true iff town layout allows a 2x2 building here.
  * @note see layouts
  */
@@ -2693,14 +2693,14 @@ static inline bool TownLayoutAllows2x2HouseHere(Town *t, TileIndex tile, TownExp
 	TileIndexDiffC grid_pos = TileIndexToTileIndexDiffC(t->xy, tile);
 
 	switch (t->layout) {
-		case TownLayout::Grid2x2:
+		case TL_2X2_GRID:
 			grid_pos.x %= 3;
 			grid_pos.y %= 3;
 			if ((grid_pos.x != 2 && grid_pos.x != -1) ||
 				(grid_pos.y != 2 && grid_pos.y != -1)) return false;
 			break;
 
-		case TownLayout::Grid3x3:
+		case TL_3X3_GRID:
 			if ((grid_pos.x & 3) < 2 || (grid_pos.y & 3) < 2) return false;
 			break;
 
@@ -2720,8 +2720,6 @@ static inline bool TownLayoutAllows2x2HouseHere(Town *t, TileIndex tile, TownExp
  * @param maxz The maximum Z level, since all tiles must have the same height.
  * @param noslope Are foundations disallowed for this house?
  * @param second The diagdir from the first tile to the second tile.
- * @param modes The parts of the town that are being grown.
- * @return \c true iff a 2x1 or 1x2 house can be built.
  */
 static bool CheckTownBuild2House(TileIndex *tile, Town *t, int maxz, bool noslope, DiagDirection second, TownExpandModes modes)
 {
@@ -2747,19 +2745,17 @@ static bool CheckTownBuild2House(TileIndex *tile, Town *t, int maxz, bool noslop
  * @param t The town.
  * @param maxz The maximum Z level, since all tiles must have the same height.
  * @param noslope Are foundations disallowed for this house?
- * @param modes The parts of the town that are being grown.
- * @return \c true iff a 2x2 house can be built.
  */
 static bool CheckTownBuild2x2House(TileIndex *tile, Town *t, int maxz, bool noslope, TownExpandModes modes)
 {
 	TileIndex tile2 = *tile;
 
-	for (DiagDirection d = DiagDirection::SE;; d++) { // 'd' goes through DiagDirection::SE, DiagDirection::SW, DiagDirection::NW, DiagDirection::End
+	for (DiagDirection d = DIAGDIR_SE;; d++) { // 'd' goes through DIAGDIR_SE, DIAGDIR_SW, DIAGDIR_NW, DIAGDIR_END
 		if (TownLayoutAllows2x2HouseHere(t, tile2, modes) && CheckFree2x2Area(tile2, maxz, noslope)) {
 			*tile = tile2;
 			return true;
 		}
-		if (d == DiagDirection::End) break;
+		if (d == DIAGDIR_END) break;
 		tile2 += TileOffsByDiagDir(ReverseDiagDir(d)); // go clockwise
 	}
 
@@ -2774,7 +2770,7 @@ static bool CheckTownBuild2x2House(TileIndex *tile, Town *t, int maxz, bool nosl
  * @param house The @a HouseID of the house.
  * @param random_bits The random data to be associated with the house.
  * @param house_completed Should the house be placed already complete, instead of under construction?
- * @param is_protected Whether a player has marked the house as protected from the town upgrading it.
+ * @param is_protected Whether the house is protected from the town upgrading it.
  */
 static void BuildTownHouse(Town *t, TileIndex tile, const HouseSpec *hs, HouseID house, uint8_t random_bits, bool house_completed, bool is_protected)
 {
@@ -2784,7 +2780,7 @@ static void BuildTownHouse(Town *t, TileIndex tile, const HouseSpec *hs, HouseID
 	uint8_t construction_counter = 0;
 	uint8_t construction_stage = 0;
 
-	if (_generating_world || _game_mode == GameMode::Editor || house_completed) {
+	if (_generating_world || _game_mode == GM_EDITOR || house_completed) {
 		uint32_t construction_random = Random();
 
 		construction_stage = TOWN_HOUSE_COMPLETED;
@@ -2813,7 +2809,6 @@ static void BuildTownHouse(Town *t, TileIndex tile, const HouseSpec *hs, HouseID
  * Tries to build a house at this tile.
  * @param t The town the house will belong to.
  * @param tile The tile to try building on.
- * @param modes The parts of the town that are being grown.
  * @return false iff no house can be built on this tile.
  */
 static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
@@ -2891,7 +2886,7 @@ static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
 
 		const HouseSpec *hs = HouseSpec::Get(house);
 
-		if (!_generating_world && _game_mode != GameMode::Editor && hs->extra_flags.Test(HouseExtraFlag::BuildingIsHistorical)) {
+		if (!_generating_world && _game_mode != GM_EDITOR && hs->extra_flags.Test(HouseExtraFlag::BuildingIsHistorical)) {
 			continue;
 		}
 
@@ -2915,9 +2910,9 @@ static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
 		if (hs->building_flags.Test(BuildingFlag::Size2x2)) {
 			if (!CheckTownBuild2x2House(&tile, t, maxz, noslope, modes)) continue;
 		} else if (hs->building_flags.Test(BuildingFlag::Size2x1)) {
-			if (!CheckTownBuild2House(&tile, t, maxz, noslope, DiagDirection::SW, modes)) continue;
+			if (!CheckTownBuild2House(&tile, t, maxz, noslope, DIAGDIR_SW, modes)) continue;
 		} else if (hs->building_flags.Test(BuildingFlag::Size1x2)) {
-			if (!CheckTownBuild2House(&tile, t, maxz, noslope, DiagDirection::SE, modes)) continue;
+			if (!CheckTownBuild2House(&tile, t, maxz, noslope, DIAGDIR_SE, modes)) continue;
 		} else {
 			/* 1x1 house checks are already done */
 		}
@@ -2932,7 +2927,7 @@ static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
 		/* Special houses that there can be only one of. */
 		t->flags.Set(oneof);
 
-		BuildTownHouse(t, tile, hs, house, random_bits, false, false);
+		BuildTownHouse(t, tile, hs, house, random_bits, false, hs->extra_flags.Test(HouseExtraFlag::BuildingIsProtected));
 
 		return true;
 	}
@@ -2944,14 +2939,14 @@ static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
  * Place an individual house.
  * @param flags Type of operation.
  * @param tile Tile on which to place the house.
- * @param house The HouseID of the house spec.
- * @param is_protected Whether a player has marked the house as protected from the town upgrading it.
+ * @param HouseID The HouseID of the house spec.
+ * @param is_protected Whether the house is protected from the town upgrading it.
  * @param replace Whether to automatically demolish an existing house on this tile, if present.
  * @return Empty cost or an error.
  */
 CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, bool is_protected, bool replace)
 {
-	if (_game_mode != GameMode::Editor && _settings_game.economy.place_houses == PlaceHouses::Forbidden) return CMD_ERROR;
+	if (_game_mode != GM_EDITOR && _settings_game.economy.place_houses == PH_FORBIDDEN) return CMD_ERROR;
 
 	if (Town::GetNumItems() == 0) return CommandCost(STR_ERROR_MUST_FOUND_TOWN_FIRST);
 
@@ -2964,8 +2959,8 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 	/* Check each tile of a multi-tile house. */
 	TileArea ta(tile, 1, 1);
 	if (hs->building_flags.Test(BuildingFlag::Size2x2)) ta.Add(TileAddXY(tile, 1, 1));
-	if (hs->building_flags.Test(BuildingFlag::Size2x1)) ta.Add(TileAddByDiagDir(tile, DiagDirection::SW));
-	if (hs->building_flags.Test(BuildingFlag::Size1x2)) ta.Add(TileAddByDiagDir(tile, DiagDirection::SE));
+	if (hs->building_flags.Test(BuildingFlag::Size2x1)) ta.Add(TileAddByDiagDir(tile, DIAGDIR_SW));
+	if (hs->building_flags.Test(BuildingFlag::Size1x2)) ta.Add(TileAddByDiagDir(tile, DIAGDIR_SE));
 
 	for (const TileIndex subtile : ta) {
 		/* Houses cannot be built on steep slopes. */
@@ -2983,8 +2978,8 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 		if (GetTileMaxZ(subtile) != maxz) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
 
 		/* We might be replacing an existing house, otherwise check if we can clear land. */
-		if (!(replace && GetTileType(subtile) == TileType::House)) {
-			CommandCost cost = Command<Commands::LandscapeClear>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, subtile);
+		if (!(replace && GetTileType(subtile) == MP_HOUSE)) {
+			CommandCost cost = Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, subtile);
 			if (!cost.Succeeded()) return cost;
 		}
 	}
@@ -2993,67 +2988,16 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 		/* If replacing, clear any existing houses first. */
 		if (replace) {
 			for (const TileIndex &subtile : ta) {
-				if (GetTileType(subtile) == TileType::House) ClearTownHouse(Town::GetByTile(subtile), subtile);
+				if (GetTileType(subtile) == MP_HOUSE) ClearTownHouse(Town::GetByTile(subtile), subtile);
 			}
 		}
 
 		Town *t = ClosestTownFromTile(tile, UINT_MAX);
-		bool house_completed = _settings_game.economy.place_houses == PlaceHouses::AllowedConstructed;
+		bool house_completed = _settings_game.economy.place_houses == PH_ALLOWED_CONSTRUCTED;
 		BuildTownHouse(t, tile, hs, house, Random(), house_completed, is_protected);
 	}
 
 	return CommandCost();
-}
-
-/**
- * Construct multiple houses in an area
- * @param flags Type of operation.
- * @param tile End tile of area dragging.
- * @param start_tile Start tile of area dragging.
- * @param house The HouseID of the house spec.
- * @param is_protected Whether a player has marked the house as protected from the town upgrading it.
- * @param replace Whether we can replace existing houses.
- * @param diagonal Whether to use the Diagonal or Orthogonal tile iterator.
- * @return Empty cost or an error.
- */
-CommandCost CmdPlaceHouseArea(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, HouseID house, bool is_protected, bool replace, bool diagonal)
-{
-	if (start_tile >= Map::Size()) return CMD_ERROR;
-
-	if (_game_mode != GameMode::Editor && _settings_game.economy.place_houses == PlaceHouses::Forbidden) return CMD_ERROR;
-
-	if (Town::GetNumItems() == 0) return CommandCost(STR_ERROR_MUST_FOUND_TOWN_FIRST);
-
-	if (static_cast<size_t>(house) >= HouseSpec::Specs().size()) return CMD_ERROR;
-	const HouseSpec *hs = HouseSpec::Get(house);
-	if (!hs->enabled) return CMD_ERROR;
-
-	/* Only allow placing an area of 1x1 houses. */
-	if (!hs->building_flags.Test(BuildingFlag::Size1x1)) return CMD_ERROR;
-
-	/* Use the built object limit to rate limit house placement. */
-	const Company *c = Company::GetIfValid(_current_company);
-	int limit = (c == nullptr ? INT32_MAX : GB(c->build_object_limit, 16, 16));
-
-	CommandCost last_error = CMD_ERROR;
-	bool had_success = false;
-
-	for (TileIndex t : CreateOrthoDiagonalArea(tile, start_tile, diagonal)) {
-		CommandCost ret = Command<Commands::PlaceHouse>::Do(DoCommandFlags{flags}.Reset(DoCommandFlag::Execute), t, house, is_protected, replace);
-
-		/* If we've reached the limit, stop building (or testing). */
-		if (c != nullptr && limit-- <= 0) break;
-
-		if (ret.Failed()) {
-			last_error = std::move(ret);
-			continue;
-		}
-
-		if (flags.Test(DoCommandFlag::Execute)) Command<Commands::PlaceHouse>::Do(flags, t, house, is_protected, replace);
-		had_success = true;
-	}
-
-	return had_success ? CommandCost{} : last_error;
 }
 
 /**
@@ -3064,11 +3008,11 @@ CommandCost CmdPlaceHouseArea(DoCommandFlags flags, TileIndex tile, TileIndex st
  */
 static void DoClearTownHouseHelper(TileIndex tile, Town *t, HouseID house)
 {
-	assert(IsTileType(tile, TileType::House));
+	assert(IsTileType(tile, MP_HOUSE));
 	DecreaseBuildingCount(t, house);
 	DoClearSquare(tile);
 
-	DeleteNewGRFInspectWindow(GrfSpecFeature::Houses, tile.base());
+	DeleteNewGRFInspectWindow(GSF_HOUSES, tile.base());
 }
 
 /**
@@ -3105,7 +3049,7 @@ TileIndexDiff GetHouseNorthPart(HouseID &house)
  */
 void ClearTownHouse(Town *t, TileIndex tile)
 {
-	assert(IsTileType(tile, TileType::House));
+	assert(IsTileType(tile, MP_HOUSE));
 
 	HouseID house = GetHouseType(tile);
 
@@ -3167,7 +3111,7 @@ CommandCost CmdRenameTown(DoCommandFlags flags, TownID town_id, const std::strin
 		}
 
 		t->UpdateVirtCoord();
-		InvalidateWindowData(WindowClass::TownDirectory, 0, TDIWD_FORCE_RESORT);
+		InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_RESORT);
 		ClearAllStationCachedNames();
 		ClearAllIndustryCachedNames();
 		UpdateAllStationVirtCoords();
@@ -3200,7 +3144,7 @@ CommandCost CmdTownCargoGoal(DoCommandFlags flags, TownID town_id, TownAcceptanc
 {
 	if (_current_company != OWNER_DEITY) return CMD_ERROR;
 
-	if (tae < TownAcceptanceEffect::Begin || tae >= TownAcceptanceEffect::End) return CMD_ERROR;
+	if (tae < TAE_BEGIN || tae >= TAE_END) return CMD_ERROR;
 
 	Town *t = Town::GetIfValid(town_id);
 	if (t == nullptr) return CMD_ERROR;
@@ -3212,7 +3156,7 @@ CommandCost CmdTownCargoGoal(DoCommandFlags flags, TownID town_id, TownAcceptanc
 	if (flags.Test(DoCommandFlag::Execute)) {
 		t->goal[tae] = goal;
 		UpdateTownGrowth(t);
-		InvalidateWindowData(WindowClass::TownView, town_id);
+		InvalidateWindowData(WC_TOWN_VIEW, town_id);
 	}
 
 	return CommandCost();
@@ -3234,7 +3178,7 @@ CommandCost CmdTownSetText(DoCommandFlags flags, TownID town_id, const EncodedSt
 	if (flags.Test(DoCommandFlag::Execute)) {
 		t->text.clear();
 		if (!text.empty()) t->text = text;
-		InvalidateWindowData(WindowClass::TownView, town_id);
+		InvalidateWindowData(WC_TOWN_VIEW, town_id);
 	}
 
 	return CommandCost();
@@ -3271,7 +3215,7 @@ CommandCost CmdTownGrowthRate(DoCommandFlags flags, TownID town_id, uint16_t gro
 			t->flags.Set(TownFlag::CustomGrowth);
 		}
 		UpdateTownGrowth(t);
-		InvalidateWindowData(WindowClass::TownView, town_id);
+		InvalidateWindowData(WC_TOWN_VIEW, town_id);
 	}
 
 	return CommandCost();
@@ -3297,7 +3241,7 @@ CommandCost CmdTownRating(DoCommandFlags flags, TownID town_id, CompanyID compan
 	int16_t new_rating = Clamp(rating, RATING_MINIMUM, RATING_MAXIMUM);
 	if (flags.Test(DoCommandFlag::Execute)) {
 		t->ratings[company_id] = new_rating;
-		InvalidateWindowData(WindowClass::TownAuthority, town_id);
+		InvalidateWindowData(WC_TOWN_AUTHORITY, town_id);
 	}
 
 	return CommandCost();
@@ -3306,14 +3250,13 @@ CommandCost CmdTownRating(DoCommandFlags flags, TownID town_id, CompanyID compan
 /**
  * Expand a town (scenario editor only).
  * @param flags Type of operation.
- * @param town_id Town ID to expand.
- * @param modes The parts of the town that are being grown.
+ * @param TownID Town ID to expand.
  * @param grow_amount Amount to grow, or 0 to grow a random size up to the current amount of houses.
  * @return Empty cost or an error.
  */
 CommandCost CmdExpandTown(DoCommandFlags flags, TownID town_id, uint32_t grow_amount, TownExpandModes modes)
 {
-	if (_game_mode != GameMode::Editor && _current_company != OWNER_DEITY) return CMD_ERROR;
+	if (_game_mode != GM_EDITOR && _current_company != OWNER_DEITY) return CMD_ERROR;
 	if (modes.None()) return CMD_ERROR;
 	Town *t = Town::GetIfValid(town_id);
 	if (t == nullptr) return CMD_ERROR;
@@ -3351,7 +3294,7 @@ CommandCost CmdExpandTown(DoCommandFlags flags, TownID town_id, uint32_t grow_am
  */
 CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 {
-	if (_game_mode != GameMode::Editor && !_generating_world) return CMD_ERROR;
+	if (_game_mode != GM_EDITOR && !_generating_world) return CMD_ERROR;
 	Town *t = Town::GetIfValid(town_id);
 	if (t == nullptr) return CMD_ERROR;
 
@@ -3361,7 +3304,7 @@ CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 			/* Non-oil rig stations are always a problem. */
 			if (!st->facilities.Test(StationFacility::Airport) || st->airport.type != AT_OILRIG) return CMD_ERROR;
 			/* We can only automatically delete oil rigs *if* there's no vehicle on them. */
-			CommandCost ret = Command<Commands::LandscapeClear>::Do(flags, st->airport.tile);
+			CommandCost ret = Command<CMD_LANDSCAPE_CLEAR>::Do(flags, st->airport.tile);
 			if (ret.Failed()) return ret;
 		}
 	}
@@ -3381,8 +3324,8 @@ CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 	 * tiles. This won't work correctly in the same loop if the adjacent
 	 * tile was already deleted earlier in the loop. */
 	for (const auto current_tile : Map::Iterate()) {
-		if (IsTileType(current_tile, TileType::TunnelBridge) && TestTownOwnsBridge(current_tile, t)) {
-			CommandCost ret = Command<Commands::LandscapeClear>::Do(flags, current_tile);
+		if (IsTileType(current_tile, MP_TUNNELBRIDGE) && TestTownOwnsBridge(current_tile, t)) {
+			CommandCost ret = Command<CMD_LANDSCAPE_CLEAR>::Do(flags, current_tile);
 			if (ret.Failed()) return ret;
 		}
 	}
@@ -3391,19 +3334,19 @@ CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 	for (const auto current_tile : Map::Iterate()) {
 		bool try_clear = false;
 		switch (GetTileType(current_tile)) {
-			case TileType::Road:
+			case MP_ROAD:
 				try_clear = HasTownOwnedRoad(current_tile) && GetTownIndex(current_tile) == t->index;
 				break;
 
-			case TileType::House:
+			case MP_HOUSE:
 				try_clear = GetTownIndex(current_tile) == t->index;
 				break;
 
-			case TileType::Industry:
+			case MP_INDUSTRY:
 				try_clear = Industry::GetByTile(current_tile)->town == t;
 				break;
 
-			case TileType::Object:
+			case MP_OBJECT:
 				if (Town::GetNumItems() == 1) {
 					/* No towns will be left, remove it! */
 					try_clear = true;
@@ -3425,7 +3368,7 @@ CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 				break;
 		}
 		if (try_clear) {
-			CommandCost ret = Command<Commands::LandscapeClear>::Do(flags, current_tile);
+			CommandCost ret = Command<CMD_LANDSCAPE_CLEAR>::Do(flags, current_tile);
 			if (ret.Failed()) return ret;
 		}
 	}
@@ -3534,8 +3477,10 @@ static CommandCost TownActionRoadRebuild(Town *t, DoCommandFlags flags)
  */
 static bool CheckClearTile(TileIndex tile)
 {
-	AutoRestoreBackup cur_company(_current_company, OWNER_NONE);
-	return Command<Commands::LandscapeClear>::Do({}, tile).Succeeded();
+	Backup<CompanyID> cur_company(_current_company, OWNER_NONE);
+	CommandCost r = Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile);
+	cur_company.Restore();
+	return r.Succeeded();
 }
 
 /**
@@ -3562,12 +3507,12 @@ static CommandCost TownActionBuildStatue(Town *t, DoCommandFlags flags)
 		if (IsBridgeAbove(tile)) continue;
 
 		/* A clear-able open space is always preferred. */
-		if ((IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees)) && CheckClearTile(tile)) {
+		if ((IsTileType(tile, MP_CLEAR) || IsTileType(tile, MP_TREES)) && CheckClearTile(tile)) {
 			best_position = tile;
 			break;
 		}
 
-		bool house = IsTileType(tile, TileType::House);
+		bool house = IsTileType(tile, MP_HOUSE);
 
 		/* Searching inside the inner circle. */
 		if (tile_count <= STATUE_NUMBER_INNER_TILES) {
@@ -3589,7 +3534,7 @@ static CommandCost TownActionBuildStatue(Town *t, DoCommandFlags flags)
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		Backup<CompanyID> cur_company(_current_company, OWNER_NONE);
-		Command<Commands::LandscapeClear>::Do(DoCommandFlag::Execute, best_position);
+		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, best_position);
 		cur_company.Restore();
 		BuildObject(OBJECT_STATUE, best_position, _current_company, t);
 		t->statues.Set(_current_company); // Once found and built, "inform" the Town.
@@ -3626,7 +3571,7 @@ static CommandCost TownActionFundBuildings(Town *t, DoCommandFlags flags)
 		 */
 		t->grow_counter = std::min<uint16_t>(t->grow_counter, 2 * Ticks::TOWN_GROWTH_TICKS - (t->growth_rate - t->grow_counter) % Ticks::TOWN_GROWTH_TICKS);
 
-		SetWindowDirty(WindowClass::TownView, t->index);
+		SetWindowDirty(WC_TOWN_VIEW, t->index);
 	}
 	return CommandCost();
 }
@@ -3649,7 +3594,7 @@ static CommandCost TownActionBuyRights(Town *t, DoCommandFlags flags)
 
 		ModifyStationRatingAround(t->xy, _current_company, 130, 17);
 
-		SetWindowClassesDirty(WindowClass::StationView);
+		SetWindowClassesDirty(WC_STATION_VIEW);
 
 		/* Spawn news message */
 		auto cni = std::make_unique<CompanyNewsInformation>(STR_NEWS_EXCLUSIVE_RIGHTS_TITLE, Company::Get(_current_company));
@@ -3684,7 +3629,7 @@ static CommandCost TownActionBribe(Town *t, DoCommandFlags flags)
 
 			/* only show error message to the executing player. All errors are handled command.c
 			 * but this is special, because it can only 'fail' on a DoCommandFlag::Execute */
-			if (IsLocalCompany()) ShowErrorMessage(GetEncodedString(STR_ERROR_BRIBE_FAILED), {}, WarningLevel::Info);
+			if (IsLocalCompany()) ShowErrorMessage(GetEncodedString(STR_ERROR_BRIBE_FAILED), {}, WL_INFO);
 
 			/* decrease by a lot!
 			 * ChangeTownRating is only for stuff in demolishing. Bribe failure should
@@ -3692,7 +3637,7 @@ static CommandCost TownActionBribe(Town *t, DoCommandFlags flags)
 			 */
 			if (t->ratings[_current_company] > RATING_BRIBE_DOWN_TO) {
 				t->ratings[_current_company] = RATING_BRIBE_DOWN_TO;
-				SetWindowDirty(WindowClass::TownAuthority, t->index);
+				SetWindowDirty(WC_TOWN_AUTHORITY, t->index);
 			}
 		} else {
 			ChangeTownRating(t, RATING_BRIBE_UP_STEP, RATING_BRIBE_MAXIMUM, DoCommandFlag::Execute);
@@ -3736,7 +3681,7 @@ TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 
 		/* Check the action bits for validity and
 		 * if they are valid add them */
-		for (TownAction cur : EnumRange(TownAction::End)) {
+		for (TownAction cur = {}; cur != TownAction::End; ++cur) {
 
 			/* Is the company prohibited from bribing ? */
 			if (cur == TownAction::Bribe) {
@@ -3762,7 +3707,7 @@ TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 			/* Is the company not able to build a statue ? */
 			if (cur == TownAction::BuildStatue && t->statues.Test(cid)) continue;
 
-			if (avail >= GetTownActionCost(cur) * _price[Price::TownAction] >> 8) {
+			if (avail >= GetTownActionCost(cur) * _price[PR_TOWN_ACTION] >> 8) {
 				buttons.Set(cur);
 			}
 		}
@@ -3787,13 +3732,13 @@ CommandCost CmdDoTownAction(DoCommandFlags flags, TownID town_id, TownAction act
 
 	if (!GetMaskOfTownActions(_current_company, t).Test(action)) return CMD_ERROR;
 
-	CommandCost cost(ExpensesType::Other, _price[Price::TownAction] * GetTownActionCost(action) >> 8);
+	CommandCost cost(EXPENSES_OTHER, _price[PR_TOWN_ACTION] * GetTownActionCost(action) >> 8);
 
 	CommandCost ret = _town_action_proc[to_underlying(action)](t, flags);
 	if (ret.Failed()) return ret;
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		SetWindowDirty(WindowClass::TownAuthority, town_id);
+		SetWindowDirty(WC_TOWN_AUTHORITY, town_id);
 	}
 
 	return cost;
@@ -3842,17 +3787,17 @@ static void UpdateTownRating(Town *t)
 	});
 
 	/* clamp all ratings to valid values */
-	for (auto it = t->ratings.begin(); it != t->ratings.end(); ++it) {
-		*it = Clamp(*it, RATING_MINIMUM, RATING_MAXIMUM);
+	for (uint i = 0; i < MAX_COMPANIES; i++) {
+		t->ratings[i] = Clamp(t->ratings[i], RATING_MINIMUM, RATING_MAXIMUM);
 	}
 
-	SetWindowDirty(WindowClass::TownAuthority, t->index);
+	SetWindowDirty(WC_TOWN_AUTHORITY, t->index);
 }
 
 
 /**
  * Updates town grow counter after growth rate change.
- * Preserves relative house building progress whenever it can.
+ * Preserves relative house builting progress whenever it can.
  * @param t The town to calculate grow counter for
  * @param prev_growth_rate Town growth rate before it changed (one that was used with grow counter to be updated)
  */
@@ -3921,7 +3866,7 @@ static void UpdateTownGrowthRate(Town *t)
 	uint old_rate = t->growth_rate;
 	t->growth_rate = GetNormalGrowthRate(t);
 	UpdateTownGrowCounter(t, old_rate);
-	SetWindowDirty(WindowClass::TownView, t->index);
+	SetWindowDirty(WC_TOWN_VIEW, t->index);
 }
 
 /**
@@ -3933,19 +3878,19 @@ static void UpdateTownGrowth(Town *t)
 	UpdateTownGrowthRate(t);
 
 	t->flags.Reset(TownFlag::IsGrowing);
-	SetWindowDirty(WindowClass::TownView, t->index);
+	SetWindowDirty(WC_TOWN_VIEW, t->index);
 
 	if (_settings_game.economy.town_growth_rate == 0 && t->fund_buildings_months == 0) return;
 
 	if (t->fund_buildings_months == 0) {
 		/* Check if all goals are reached for this town to grow (given we are not funding it) */
-		for (TownAcceptanceEffect i : EnumRange(TownAcceptanceEffect::End)) {
+		for (int i = TAE_BEGIN; i < TAE_END; i++) {
 			switch (t->goal[i]) {
 				case TOWN_GROWTH_WINTER:
 					if (TileHeight(t->xy) >= GetSnowLine() && t->received[i].old_act == 0 && t->cache.population > 90) return;
 					break;
 				case TOWN_GROWTH_DESERT:
-					if (GetTropicZone(t->xy) == TropicZone::Desert && t->received[i].old_act == 0 && t->cache.population > 60) return;
+					if (GetTropicZone(t->xy) == TROPICZONE_DESERT && t->received[i].old_act == 0 && t->cache.population > 60) return;
 					break;
 				default:
 					if (t->goal[i] > t->received[i].old_act) return;
@@ -3956,14 +3901,14 @@ static void UpdateTownGrowth(Town *t)
 
 	if (t->flags.Test(TownFlag::CustomGrowth)) {
 		if (t->growth_rate != TOWN_GROWTH_RATE_NONE) t->flags.Set(TownFlag::IsGrowing);
-		SetWindowDirty(WindowClass::TownView, t->index);
+		SetWindowDirty(WC_TOWN_VIEW, t->index);
 		return;
 	}
 
 	if (t->fund_buildings_months == 0 && CountActiveStations(t) == 0 && !Chance16(1, 12)) return;
 
 	t->flags.Set(TownFlag::IsGrowing);
-	SetWindowDirty(WindowClass::TownView, t->index);
+	SetWindowDirty(WC_TOWN_VIEW, t->index);
 }
 
 /**
@@ -4016,7 +3961,7 @@ Town *CalcClosestTownFromTile(TileIndex tile, uint threshold)
 Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 {
 	switch (GetTileType(tile)) {
-		case TileType::Road:
+		case MP_ROAD:
 			if (IsRoadDepot(tile)) return CalcClosestTownFromTile(tile, threshold);
 
 			if (!HasTownOwnedRoad(tile)) {
@@ -4038,7 +3983,7 @@ Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 			}
 			[[fallthrough]];
 
-		case TileType::House:
+		case MP_HOUSE:
 			return Town::GetByTile(tile);
 
 		default:
@@ -4118,7 +4063,7 @@ void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 	} else {
 		t->have_ratings.Set(_current_company);
 		t->ratings[_current_company] = rating;
-		SetWindowDirty(WindowClass::TownAuthority, t->index);
+		SetWindowDirty(WC_TOWN_AUTHORITY, t->index);
 	}
 }
 
@@ -4159,11 +4104,6 @@ CommandCost CheckforTownRating(DoCommandFlags flags, Town *t, TownRatingCheckTyp
 	return CommandCost();
 }
 
-/**
- * Sum history for town supplied cargo.
- * @param history History to be summed.
- * @return Summary data.
- */
 template <>
 Town::SuppliedHistory SumHistory(std::span<const Town::SuppliedHistory> history)
 {
@@ -4173,21 +4113,7 @@ Town::SuppliedHistory SumHistory(std::span<const Town::SuppliedHistory> history)
 	return {.production = ClampTo<uint32_t>(production / count), .transported = ClampTo<uint32_t>(transported / count)};
 }
 
-/**
- * Sum history for town accepted cargo.
- * @param history History to be summed.
- * @return Summary data.
- */
-template <>
-Town::AcceptedHistory SumHistory(std::span<const Town::AcceptedHistory> history)
-{
-	uint64_t accepted = std::accumulate(std::begin(history), std::end(history), 0, [](uint64_t r, const auto &s) { return r + s.accepted; });
-	auto count = std::size(history);
-	return {.accepted = ClampTo<uint32_t>(accepted / count)};
-}
-
-/** Economy monthly timer for towns. */
-static const IntervalTimer<TimerGameEconomy> _economy_towns_monthly({TimerGameEconomy::Trigger::Month, TimerGameEconomy::Priority::Town}, [](auto)
+static const IntervalTimer<TimerGameEconomy> _economy_towns_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::TOWN}, [](auto)
 {
 	for (Town *t : Town::Iterate()) {
 		/* Check for active town actions and decrement their counters. */
@@ -4207,26 +4133,24 @@ static const IntervalTimer<TimerGameEconomy> _economy_towns_monthly({TimerGameEc
 
 		/* Update cargo statistics. */
 		for (auto &s : t->supplied) RotateHistory(s.history, t->valid_history, HISTORY_YEAR, TimerGameEconomy::month);
-		for (auto &a : t->accepted) RotateHistory(a.history, t->valid_history, HISTORY_YEAR, TimerGameEconomy::month);
 		for (auto &received : t->received) received.NewMonth();
 
 		UpdateTownGrowth(t);
 		UpdateTownRating(t);
 
-		SetWindowDirty(WindowClass::TownView, t->index);
+		SetWindowDirty(WC_TOWN_VIEW, t->index);
 	}
 });
 
-static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEconomy::Trigger::Year, TimerGameEconomy::Priority::Town}, [](auto)
+static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::TOWN}, [](auto)
 {
 	/* Increment house ages */
 	for (const auto t : Map::Iterate()) {
-		if (!IsTileType(t, TileType::House)) continue;
+		if (!IsTileType(t, MP_HOUSE)) continue;
 		IncrementHouseAge(t);
 	}
 });
 
-/** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Town(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
 	if (AutoslopeEnabled()) {
@@ -4248,25 +4172,30 @@ static CommandCost TerraformTile_Town(TileIndex tile, DoCommandFlags flags, int 
 				if (res != CALLBACK_FAILED && ConvertBooleanCallback(hs->grf_prop.grffile, CBID_HOUSE_AUTOSLOPE, res)) allow_terraform = false;
 			}
 
-			if (allow_terraform) return CommandCost(ExpensesType::Construction, _price[Price::BuildFoundation]);
+			if (allow_terraform) return CommandCost(EXPENSES_CONSTRUCTION, _price[PR_BUILD_FOUNDATION]);
 		}
 	}
 
-	return Command<Commands::LandscapeClear>::Do(flags, tile);
+	return Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile);
 }
 
-/** TileTypeProcs definitions for TileType::Town tiles. */
+/** Tile callback functions for a town */
 extern const TileTypeProcs _tile_type_town_procs = {
-	.draw_tile_proc = DrawTile_Town,
-	.get_slope_pixel_z_proc = [](TileIndex tile, uint, uint, bool) { return GetTileMaxPixelZ(tile); },
-	.clear_tile_proc = ClearTile_Town,
-	.add_accepted_cargo_proc = AddAcceptedCargo_Town,
-	.get_tile_desc_proc = GetTileDesc_Town,
-	.animate_tile_proc = AnimateTile_Town,
-	.tile_loop_proc = TileLoop_Town,
-	.add_produced_cargo_proc = AddProducedCargo_Town,
-	.get_foundation_proc = GetFoundation_Town,
-	.terraform_tile_proc = TerraformTile_Town,
+	DrawTile_Town,           // draw_tile_proc
+	GetSlopePixelZ_Town,     // get_slope_z_proc
+	ClearTile_Town,          // clear_tile_proc
+	AddAcceptedCargo_Town,   // add_accepted_cargo_proc
+	GetTileDesc_Town,        // get_tile_desc_proc
+	GetTileTrackStatus_Town, // get_tile_track_status_proc
+	nullptr,                    // click_tile_proc
+	AnimateTile_Town,        // animate_tile_proc
+	TileLoop_Town,           // tile_loop_proc
+	ChangeTileOwner_Town,    // change_tile_owner_proc
+	AddProducedCargo_Town,   // add_produced_cargo_proc
+	nullptr,                    // vehicle_enter_tile_proc
+	GetFoundation_Town,      // get_foundation_proc
+	TerraformTile_Town,      // terraform_tile_proc
+	nullptr, // check_build_above_proc
 };
 
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()

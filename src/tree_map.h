@@ -49,12 +49,12 @@ static const uint TREE_COUNT_TOYLAND      = 9;                                  
  *
  * This enumeration defines the ground types for tiles with trees on it.
  */
-enum class TreeGround : uint8_t {
-	Grass = 0, ///< Normal grass.
-	Rough = 1, ///< Rough land.
-	SnowOrDesert = 2, ///< Snow or desert, depending on landscape.
-	Shore = 3, ///< Shore.
-	RoughSnow = 4, ///< A snow tile that is rough underneath.
+enum TreeGround : uint8_t {
+	TREE_GROUND_GRASS       = 0, ///< normal grass
+	TREE_GROUND_ROUGH       = 1, ///< some rough tile
+	TREE_GROUND_SNOW_DESERT = 2, ///< a desert or snow tile, depend on landscape
+	TREE_GROUND_SHORE       = 3, ///< shore
+	TREE_GROUND_ROUGH_SNOW  = 4, ///< A snow tile that is rough underneath.
 };
 
 /**
@@ -82,12 +82,12 @@ enum class TreeGrowthStage : uint8_t {
  *
  * @param t The tile to get the treetype from
  * @return The treetype of the given tile with trees
- * @pre Tile t must be of type TileType::Trees
+ * @pre Tile t must be of type MP_TREES
  */
 inline TreeType GetTreeType(Tile t)
 {
-	assert(IsTileType(t, TileType::Trees));
-	return static_cast<TreeType>(t.m3());
+	assert(IsTileType(t, MP_TREES));
+	return (TreeType)t.m3();
 }
 
 /**
@@ -97,12 +97,12 @@ inline TreeType GetTreeType(Tile t)
  *
  * @param t The tile to get the groundtype from
  * @return The groundtype of the tile
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline TreeGround GetTreeGround(Tile t)
 {
-	assert(IsTileType(t, TileType::Trees));
-	return static_cast<TreeGround>(GB(t.m2(), 6, 3));
+	assert(IsTileType(t, MP_TREES));
+	return (TreeGround)GB(t.m2(), 6, 3);
 }
 
 /**
@@ -121,13 +121,12 @@ inline TreeGround GetTreeGround(Tile t)
  * "get the tree density of a tile" but "get the density of a tile which got trees".
  *
  * @param t The tile to get the 'density'
- * @pre Tile must be of type TileType::Trees
- * @return The current density.
+ * @pre Tile must be of type MP_TREES
  * @see GetTreeCount
  */
 inline uint GetTreeDensity(Tile t)
 {
-	assert(IsTileType(t, TileType::Trees));
+	assert(IsTileType(t, MP_TREES));
 	return GB(t.m2(), 4, 2);
 }
 
@@ -140,14 +139,14 @@ inline uint GetTreeDensity(Tile t)
  * @param t The tile to set the density and ground type
  * @param g The ground type to save
  * @param d The density to save with
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline void SetTreeGroundDensity(Tile t, TreeGround g, uint d)
 {
-	assert(IsTileType(t, TileType::Trees)); // XXX incomplete
+	assert(IsTileType(t, MP_TREES)); // XXX incomplete
 	SB(t.m2(), 4, 2, d);
-	SB(t.m2(), 6, 3, to_underlying(g));
-	SetWaterClass(t, g == TreeGround::Shore ? WaterClass::Sea : WaterClass::Invalid);
+	SB(t.m2(), 6, 3, g);
+	SetWaterClass(t, g == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid);
 }
 
 /**
@@ -155,15 +154,15 @@ inline void SetTreeGroundDensity(Tile t, TreeGround g, uint d)
  *
  * This function returns the number of trees of a tile (1-4).
  * The tile must be contains at least one tree or be more specific: it must be
- * of type TileType::Trees.
+ * of type MP_TREES.
  *
  * @param t The index to get the number of trees
  * @return The number of trees (1-4)
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline uint GetTreeCount(Tile t)
 {
-	assert(IsTileType(t, TileType::Trees));
+	assert(IsTileType(t, MP_TREES));
 	return GB(t.m5(), 6, 2) + 1;
 }
 
@@ -176,11 +175,11 @@ inline uint GetTreeCount(Tile t)
  *
  * @param t The tile to change the tree amount
  * @param c The value to add (or reduce) on the tree-count value
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline void AddTreeCount(Tile t, int c)
 {
-	assert(IsTileType(t, TileType::Trees)); // XXX incomplete
+	assert(IsTileType(t, MP_TREES)); // XXX incomplete
 	t.m5() += c << 6;
 }
 
@@ -191,11 +190,11 @@ inline void AddTreeCount(Tile t, int c)
  *
  * @param t The tile to get the tree growth stage
  * @return The tree growth stage
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline TreeGrowthStage GetTreeGrowth(Tile t)
 {
-	assert(IsTileType(t, TileType::Trees));
+	assert(IsTileType(t, MP_TREES));
 	return static_cast<TreeGrowthStage>(GB(t.m5(), 0, 3));
 }
 
@@ -206,11 +205,11 @@ inline TreeGrowthStage GetTreeGrowth(Tile t)
  *
  * @param t The tile to add the value on
  * @param a The value to add on the tree growth stage
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline void AddTreeGrowth(Tile t, int a)
 {
-	assert(IsTileType(t, TileType::Trees)); // XXX incomplete
+	assert(IsTileType(t, MP_TREES)); // XXX incomplete
 	t.m5() += a;
 }
 
@@ -222,11 +221,11 @@ inline void AddTreeGrowth(Tile t, int a)
  *
  * @param t The tile to change the tree growth stage
  * @param g The new value
- * @pre Tile must be of type TileType::Trees
+ * @pre Tile must be of type MP_TREES
  */
 inline void SetTreeGrowth(Tile t, TreeGrowthStage g)
 {
-	assert(IsTileType(t, TileType::Trees)); // XXX incomplete
+	assert(IsTileType(t, MP_TREES)); // XXX incomplete
 	SB(t.m5(), 0, 3, to_underlying(g));
 }
 
@@ -244,10 +243,10 @@ inline void SetTreeGrowth(Tile t, TreeGrowthStage g)
  */
 inline void MakeTree(Tile t, TreeType type, uint count, TreeGrowthStage growth, TreeGround ground, uint density)
 {
-	SetTileType(t, TileType::Trees);
+	SetTileType(t, MP_TREES);
 	SetTileOwner(t, OWNER_NONE);
-	SetWaterClass(t, ground == TreeGround::Shore ? WaterClass::Sea : WaterClass::Invalid);
-	t.m2() = to_underlying(ground) << 6 | density << 4 | 0;
+	SetWaterClass(t, ground == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid);
+	t.m2() = ground << 6 | density << 4 | 0;
 	t.m3() = type;
 	t.m4() = 0 << 5 | 0 << 2;
 	t.m5() = count << 6 | to_underlying(growth);

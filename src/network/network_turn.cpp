@@ -18,19 +18,18 @@
 /** Connect to the TURN server. */
 class NetworkTurnConnecter : public TCPConnecter {
 private:
-	ClientNetworkTurnSocketHandler *handler; ///< The callback for this attempt.
+	ClientNetworkTurnSocketHandler *handler;
 
 public:
 	/**
 	 * Initiate the connecting.
-	 * @param handler Callback handler for denoting success or failure.
 	 * @param connection_string The address of the TURN server.
 	 */
 	NetworkTurnConnecter(ClientNetworkTurnSocketHandler *handler, std::string_view connection_string) : TCPConnecter(connection_string, NETWORK_TURN_SERVER_PORT), handler(handler) {}
 
 	void OnFailure() override
 	{
-		Debug(Facility::Net, Severity::Trace3, "Turn::OnFailure()");
+		Debug(net, 9, "Turn::OnFailure()");
 
 		this->handler->connecter = nullptr;
 
@@ -39,7 +38,7 @@ public:
 
 	void OnConnect(SOCKET s) override
 	{
-		Debug(Facility::Net, Severity::Trace3, "Turn::OnConnect()");
+		Debug(net, 9, "Turn::OnConnect()");
 
 		this->handler->connecter = nullptr;
 
@@ -47,19 +46,19 @@ public:
 	}
 };
 
-bool ClientNetworkTurnSocketHandler::ReceiveServerError(Packet &)
+bool ClientNetworkTurnSocketHandler::Receive_TURN_ERROR(Packet &)
 {
-	Debug(Facility::Net, Severity::Trace3, "ReceiveServerError()");
+	Debug(net, 9, "Receive_TURN_ERROR()");
 
 	this->ConnectFailure();
 
 	return false;
 }
 
-bool ClientNetworkTurnSocketHandler::ReceiveServerConnected(Packet &p)
+bool ClientNetworkTurnSocketHandler::Receive_TURN_CONNECTED(Packet &p)
 {
 	std::string hostname = p.Recv_string(NETWORK_HOSTNAME_LENGTH);
-	Debug(Facility::Net, Severity::Trace3, "Turn::ReceiveServerConnected({})", hostname);
+	Debug(net, 9, "Turn::Receive_TURN_CONNECTED({})", hostname);
 
 	/* Act like we no longer have a socket, as we are handing it over to the
 	 * game handler. */
@@ -77,7 +76,7 @@ bool ClientNetworkTurnSocketHandler::ReceiveServerConnected(Packet &p)
  */
 void ClientNetworkTurnSocketHandler::Connect()
 {
-	Debug(Facility::Net, Severity::Trace3, "Turn::Connect()");
+	Debug(net, 9, "Turn::Connect()");
 
 	this->connect_started = true;
 	this->connecter = TCPConnecter::Create<NetworkTurnConnecter>(this, this->connection_string);
@@ -97,17 +96,16 @@ void ClientNetworkTurnSocketHandler::Connect()
 {
 	auto turn_handler = std::make_unique<ClientNetworkTurnSocketHandler>(token, tracking_number, connection_string);
 
-	auto p = std::make_unique<Packet>(turn_handler.get(), PacketTurnType::ClientConnect);
+	auto p = std::make_unique<Packet>(turn_handler.get(), PACKET_TURN_SERCLI_CONNECT);
 	p->Send_uint8(NETWORK_COORDINATOR_VERSION);
 	p->Send_string(ticket);
 
-	Debug(Facility::Net, Severity::Trace3, "Turn::SendTurn({})", ticket);
+	Debug(net, 9, "Turn::SendTurn({})", ticket);
 	turn_handler->SendPacket(std::move(p));
 
 	return turn_handler;
 }
 
-/** Callback when we were unable to connect. */
 void ClientNetworkTurnSocketHandler::ConnectFailure()
 {
 	_network_coordinator_client.ConnectFailure(this->token, this->tracking_number);
@@ -123,10 +121,9 @@ NetworkRecvStatus ClientNetworkTurnSocketHandler::CloseConnection(bool error)
 		this->connecter = nullptr;
 	}
 
-	return NetworkRecvStatus::Okay;
+	return NETWORK_RECV_STATUS_OKAY;
 }
 
-/** Stop the attempt to connect. */
 ClientNetworkTurnSocketHandler::~ClientNetworkTurnSocketHandler()
 {
 	if (this->connecter != nullptr) {

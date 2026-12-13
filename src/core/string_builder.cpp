@@ -14,7 +14,6 @@
 
 /**
  * Append binary uint8.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutUint8(uint8_t value)
 {
@@ -26,7 +25,6 @@ void BaseStringBuilder::PutUint8(uint8_t value)
 
 /**
  * Append binary int8.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutSint8(int8_t value)
 {
@@ -35,7 +33,6 @@ void BaseStringBuilder::PutSint8(int8_t value)
 
 /**
  * Append binary uint16 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutUint16LE(uint16_t value)
 {
@@ -48,7 +45,6 @@ void BaseStringBuilder::PutUint16LE(uint16_t value)
 
 /**
  * Append binary int16 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutSint16LE(int16_t value)
 {
@@ -57,7 +53,6 @@ void BaseStringBuilder::PutSint16LE(int16_t value)
 
 /**
  * Append binary uint32 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutUint32LE(uint32_t value)
 {
@@ -72,7 +67,6 @@ void BaseStringBuilder::PutUint32LE(uint32_t value)
 
 /**
  * Append binary int32 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutSint32LE(int32_t value)
 {
@@ -81,7 +75,6 @@ void BaseStringBuilder::PutSint32LE(int32_t value)
 
 /**
  * Append binary uint64 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutUint64LE(uint64_t value)
 {
@@ -100,7 +93,6 @@ void BaseStringBuilder::PutUint64LE(uint64_t value)
 
 /**
  * Append binary int64 using little endian.
- * @param value The value to append.
  */
 void BaseStringBuilder::PutSint64LE(int64_t value)
 {
@@ -109,7 +101,6 @@ void BaseStringBuilder::PutSint64LE(int64_t value)
 
 /**
  * Append 8-bit char.
- * @param c The character to append.
  */
 void BaseStringBuilder::PutChar(char c)
 {
@@ -117,8 +108,7 @@ void BaseStringBuilder::PutChar(char c)
 }
 
 /**
- * Append UTF-8 char.
- * @param c The character to append.
+ * Append UTF.8 char.
  */
 void BaseStringBuilder::PutUtf8(char32_t c)
 {
@@ -128,7 +118,6 @@ void BaseStringBuilder::PutUtf8(char32_t c)
 
 /**
  * Append buffer.
- * @param str The string to append to the buffer.
  */
 void StringBuilder::PutBuffer(std::span<const char> str)
 {

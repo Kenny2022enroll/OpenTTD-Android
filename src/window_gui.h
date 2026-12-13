@@ -16,6 +16,7 @@
 #include "company_type.h"
 #include "tile_type.h"
 #include "widget_type.h"
+#include "string_type.h"
 
 /**
  * Flags to describe the look of the frame
@@ -26,8 +27,6 @@ enum class FrameFlag : uint8_t {
 	Lowered, ///< If set the frame is lowered and the background colour brighter (ie. buttons when pressed)
 	Darkened, ///< If set the background is darker, allows for lowered frames with normal background colour when used with FrameFlag::Lowered (ie. dropdown boxes)
 };
-
-/** Bitset of \c FrameFlag elements. */
 using FrameFlags = EnumBitSet<FrameFlag, uint8_t>;
 
 class WidgetDimensions {
@@ -131,7 +130,7 @@ inline void DrawFrameRect(const Rect &r, Colours colour, FrameFlags flags)
 	DrawFrameRect(r.left, r.top, r.right, r.bottom, colour, flags);
 }
 
-void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, Alignment align, FontSize fs);
+void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_colour, std::string_view str, StringAlignment align, FontSize fs);
 
 /* window.cpp */
 using WindowList = std::list<Window *>;
@@ -140,11 +139,11 @@ extern Window *_focused_window;
 
 
 /** How do we the window to be placed? */
-enum class WindowPosition : uint8_t {
-	Manual, ///< Manually align the window (so no automatic location finding)
-	Automatic, ///< Find a place automatically
-	Center, ///< Center the window
-	AlignToolbar, ///< Align toward the toolbar
+enum WindowPosition : uint8_t {
+	WDP_MANUAL,        ///< Manually align the window (so no automatic location finding)
+	WDP_AUTO,          ///< Find a place automatically
+	WDP_CENTER,        ///< Center the window
+	WDP_ALIGN_TOOLBAR, ///< Align toward the toolbar
 };
 
 /**
@@ -156,8 +155,6 @@ enum class WindowDefaultFlag : uint8_t {
 	NoFocus, ///< This window won't get focus/make any other window lose focus when click
 	NoClose, ///< This window can't be interactively closed
 };
-
-/** Bitset of \c WindowDefaultFlag elements. */
 using WindowDefaultFlags = EnumBitSet<WindowDefaultFlag, uint8_t>;
 
 Point GetToolbarAlignedWindowPosition(int window_width);
@@ -216,6 +213,13 @@ struct ResizeInfo {
 	uint step_height; ///< Step-size of height resize changes
 };
 
+/** State of a sort direction button. */
+enum SortButtonState : uint8_t {
+	SBS_OFF,  ///< Do not sort (with this button).
+	SBS_DOWN, ///< Sort ascending.
+	SBS_UP,   ///< Sort descending.
+};
+
 /**
  * Window flags.
  */
@@ -232,8 +236,6 @@ enum class WindowFlag : uint8_t {
 	Highlighted,      ///< Window has a widget that has a highlight.
 	Centred,          ///< Window is centered and shall stay centered after ReInit.
 };
-
-/** Bitset of \c WindowFlag elements. */
 using WindowFlags = EnumBitSet<WindowFlag, uint16_t>;
 
 static const int TIMEOUT_DURATION = 7; ///< The initial timeout value for WindowFlag::Timeout.
@@ -258,12 +260,12 @@ struct ViewportData : Viewport {
 
 struct QueryString;
 
-/* Automatic closing conditions for tooltips. */
-enum class TooltipCloseCondition : uint8_t {
-	RightClick, ///< Close the tooltip when releasing the right mouse button.
-	Hover, ///< Close the tooltip when stopping to hovering, i.e. moving the mouse.
-	None, ///< Do not automatically close the tooltip.
-	ExitViewport, ///< Close the tooltip when leaving the viewport.
+/* misc_gui.cpp */
+enum TooltipCloseCondition : uint8_t {
+	TCC_RIGHT_CLICK,
+	TCC_HOVER,
+	TCC_NONE,
+	TCC_EXIT_VIEWPORT,
 };
 
 /**
@@ -541,12 +543,12 @@ public:
 
 	void DrawWidgets() const;
 	void DrawViewport() const;
-	void DrawSortButton(WidgetID widget, bool descending) const;
+	void DrawSortButtonState(WidgetID widget, SortButtonState state) const;
 	static int SortButtonWidth();
 
-	Window *FindChildWindow(WindowClass wc = WindowClass::Invalid) const;
+	Window *FindChildWindow(WindowClass wc = WC_INVALID) const;
 	Window *FindChildWindowById(WindowClass wc, WindowNumber number) const;
-	void CloseChildWindows(WindowClass wc = WindowClass::Invalid) const;
+	void CloseChildWindows(WindowClass wc = WC_INVALID) const;
 	void CloseChildWindowById(WindowClass wc, WindowNumber number) const;
 	virtual void Close(int data = 0);
 	static void DeleteClosedWindows();
@@ -554,10 +556,7 @@ public:
 	void SetDirty() const;
 	void ReInit(int rx = 0, int ry = 0, bool reposition = false);
 
-	/**
-	 * Is window shaded currently?
-	 * @return \c true iff the window supports shading and is shaded.
-	 */
+	/** Is window shaded currently? */
 	inline bool IsShaded() const
 	{
 		return this->shade_select != nullptr && this->shade_select->shown_plane == SZSP_HORIZONTAL;
@@ -646,19 +645,19 @@ public:
 	 * A key has been pressed.
 	 * @param key     the Unicode value of the key.
 	 * @param keycode the untranslated key code including shift state.
-	 * @return #EventState::Handled if the key press has been handled and no other
+	 * @return #ES_HANDLED if the key press has been handled and no other
 	 *         window should receive the event.
 	 */
-	virtual EventState OnKeyPress([[maybe_unused]] char32_t key, [[maybe_unused]] uint16_t keycode) { return EventState::NotHandled; }
+	virtual EventState OnKeyPress([[maybe_unused]] char32_t key, [[maybe_unused]] uint16_t keycode) { return ES_NOT_HANDLED; }
 
 	virtual EventState OnHotkey(int hotkey);
 
 	/**
 	 * The state of the control key has changed
-	 * @return #EventState::Handled if the change has been handled and no other
+	 * @return #ES_HANDLED if the change has been handled and no other
 	 *         window should receive the event.
 	 */
-	virtual EventState OnCTRLStateChange() { return EventState::NotHandled; }
+	virtual EventState OnCTRLStateChange() { return ES_NOT_HANDLED; }
 
 
 	/**
@@ -679,27 +678,6 @@ public:
 	virtual bool OnRightClick([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) { return false; }
 
 	/**
-	 * A click with the middle mouse button has been made on the window.
-	 * @param pt the point inside the window that has been clicked.
-	 * @param widget the clicked widget.
-	 */
-	virtual void OnMiddleClick([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) {}
-
-	/**
-	 * A click with the X1 mouse button has been made on the window.
-	 * @param pt the point inside the window that has been clicked.
-	 * @param widget the clicked widget.
-	 */
-	virtual void OnX1Click([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) {}
-
-	/**
-	 * A click with the X2 mouse button has been made on the window.
-	 * @param pt the point inside the window that has been clicked.
-	 * @param widget the clicked widget.
-	 */
-	virtual void OnX2Click([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) {}
-
-	/**
 	 * The mouse is hovering over a widget in the window, perform an action for it.
 	 * @param pt     The point where the mouse is hovering.
 	 * @param widget The widget where the mouse is hovering.
@@ -710,7 +688,6 @@ public:
 	 * Event to display a custom tooltip.
 	 * @param pt     The point where the mouse is located.
 	 * @param widget The widget where the mouse is located.
-	 * @param close_cond The conditions when to close the tooltip.
 	 * @return True if the event is handled, false if it is ignored.
 	 */
 	virtual bool OnTooltip([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget, [[maybe_unused]] TooltipCloseCondition close_cond) { return false; }
@@ -770,7 +747,6 @@ public:
 
 	/**
 	 * Called periodically.
-	 * @param delta_ms The number of milliseconds since the last call.
 	 */
 	virtual void OnRealtimeTick([[maybe_unused]] uint delta_ms) {}
 
@@ -790,7 +766,6 @@ public:
 	 * A dropdown option associated to this window has been selected.
 	 * @param widget the widget (button) that the dropdown is associated with.
 	 * @param index  the element in the dropdown that is selected.
-	 * @param click_result dropdown element specific result data.
 	 */
 	virtual void OnDropdownSelect([[maybe_unused]] WidgetID widget, [[maybe_unused]] int index, [[maybe_unused]] int click_result) {}
 
@@ -835,8 +810,7 @@ public:
 
 	/**
 	 * The user clicked on a vehicle while HT_VEHICLE has been set.
-	 * @param begin Begin iterator of the vehicle list.
-	 * @param end End iterator of the vehicle list.
+	 * @param v clicked vehicle
 	 * @return True if the click is handled, false if it is ignored
 	 * @pre v->IsPrimaryVehicle() == true
 	 */
@@ -990,7 +964,7 @@ inline NWID *Window::GetWidget(WidgetID widnum)
 	return nwid;
 }
 
-/** Specialized case of #Window::GetWidget for the nested widget base class. @copydoc Window::GetWidget */
+/** Specialized case of #Window::GetWidget for the nested widget base class. */
 template <>
 inline const NWidgetBase *Window::GetWidget<NWidgetBase>(WidgetID widnum) const
 {
@@ -1023,7 +997,7 @@ public:
 		this->parent = parent;
 	}
 
-	void Close(int data = 0) override;
+	void Close([[maybe_unused]] int data = 0) override;
 };
 
 Window *BringWindowToFrontById(WindowClass cls, WindowNumber number);
@@ -1063,12 +1037,12 @@ extern bool _scrolling_viewport;
 extern bool _mouse_hovering;
 
 /** Mouse modes. */
-enum class SpecialMouseMode : uint8_t {
-	None, ///< No special mouse mode.
-	DragDrop, ///< Drag&drop an object.
-	Sizing, ///< Sizing mode.
-	Presize, ///< Presizing mode (docks, tunnels).
-	Dragging, ///< Dragging mode (trees).
+enum SpecialMouseMode : uint8_t {
+	WSM_NONE,     ///< No special mouse mode.
+	WSM_DRAGDROP, ///< Drag&drop an object.
+	WSM_SIZING,   ///< Sizing mode.
+	WSM_PRESIZE,  ///< Presizing mode (docks, tunnels).
+	WSM_DRAGGING, ///< Dragging mode (trees).
 };
 extern SpecialMouseMode _special_mouse_mode;
 

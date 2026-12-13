@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file vehicle_base.h Base class for all vehicles. */
+/** @file  vehicle_base.h Base class for all vehicles. */
 
 #ifndef VEHICLE_BASE_H
 #define VEHICLE_BASE_H
@@ -15,7 +15,6 @@
 #include "command_type.h"
 #include "order_base.h"
 #include "cargopacket.h"
-#include "newgrf_type.h"
 #include "texteff.hpp"
 #include "engine_type.h"
 #include "order_func.h"
@@ -23,11 +22,11 @@
 #include "group_type.h"
 #include "base_consist.h"
 #include "network/network.h"
-#include "saveload/saveload_type.h"
+#include "saveload/saveload.h"
 #include "timer/timer_game_calendar.h"
 
-const uint TILE_AXIAL_DISTANCE = 192; ///< Logical length of the tile in any DiagDirection used in vehicle movement.
-const uint TILE_CORNER_DISTANCE = 128; ///< Logical length of the tile corner crossing in any non-diagonal direction used in vehicle movement.
+const uint TILE_AXIAL_DISTANCE = 192;  // Logical length of the tile in any DiagDirection used in vehicle movement.
+const uint TILE_CORNER_DISTANCE = 128;  // Logical length of the tile corner crossing in any non-diagonal direction used in vehicle movement.
 
 /** Vehicle state bits in #Vehicle::vehstatus. */
 enum class VehState : uint8_t {
@@ -40,8 +39,6 @@ enum class VehState : uint8_t {
 	AircraftBroken = 6, ///< Aircraft is broken down.
 	Crashed        = 7, ///< Vehicle is crashed.
 };
-
-/** Bitset of \c VehState elements. */
 using VehStates = EnumBitSet<VehState, uint8_t>;
 
 /** Bit numbers used to indicate which of the #NewGRFCache values are valid. */
@@ -65,6 +62,16 @@ struct NewGRFCache {
 	uint8_t  cache_valid = 0; ///< Bitset that indicates which cache values are valid.
 
 	auto operator<=>(const NewGRFCache &) const = default;
+};
+
+/** Models for spawning visual effects. */
+enum VisualEffectSpawnModel : uint8_t {
+	VESM_NONE              = 0, ///< No visual effect
+	VESM_STEAM,                 ///< Steam model
+	VESM_DIESEL,                ///< Diesel model
+	VESM_ELECTRIC,              ///< Electric model
+
+	VESM_END
 };
 
 /**
@@ -103,7 +110,6 @@ struct VehicleSpriteSeq {
 
 	/**
 	 * Check whether the sequence contains any sprites.
-	 * @return \c true iff this has any sprites.
 	 */
 	bool IsValid() const
 	{
@@ -120,7 +126,6 @@ struct VehicleSpriteSeq {
 
 	/**
 	 * Assign a single sprite to the sequence.
-	 * @param sprite The new first sprite.
 	 */
 	void Set(SpriteID sprite)
 	{
@@ -131,7 +136,6 @@ struct VehicleSpriteSeq {
 
 	/**
 	 * Copy data from another sprite sequence, while dropping all recolouring information.
-	 * @param src The source to copy the sprites from.
 	 */
 	void CopyWithoutPalette(const VehicleSpriteSeq &src)
 	{
@@ -151,7 +155,7 @@ struct VehicleSpriteSeq {
  * or calculating the viewport.
  */
 struct MutableSpriteCache {
-	Direction last_direction = Direction::Invalid; ///< Last direction we obtained sprites for
+	Direction last_direction = INVALID_DIR; ///< Last direction we obtained sprites for
 	bool revalidate_before_draw = false; ///< We need to do a GetImage() and check bounds before drawing this sprite
 	bool is_viewport_candidate = false; ///< This vehicle can potentially be drawn on a viewport
 	Rect old_coord{}; ///< Co-ordinates from the last valid bounding box
@@ -165,6 +169,9 @@ extern VehiclePool _vehicle_pool;
 /* Some declarations of functions, so we can make them friendly */
 struct GroundVehicleCache;
 struct LoadgameState;
+extern bool LoadOldVehicle(LoadgameState &ls, int num);
+extern void FixOldVehicles(LoadgameState &ls);
+
 struct GRFFile;
 
 /**
@@ -202,7 +209,6 @@ private:
 	Vehicle *next = nullptr; ///< pointer to the next vehicle in the chain
 	Vehicle *previous = nullptr; ///< NOSAVE: pointer to the previous vehicle in the chain
 	Vehicle *first = nullptr; ///< NOSAVE: pointer to the first vehicle in the chain
-	Vehicle *last = nullptr; ///< NOSAVE: pointer for the last vehicle in the chain
 
 	Vehicle *next_shared = nullptr; ///< pointer to the next vehicle that shares the order
 	Vehicle *previous_shared = nullptr; ///< NOSAVE: pointer to the previous vehicle in the shared order chain
@@ -259,7 +265,7 @@ public:
 	int32_t x_pos = 0; ///< x coordinate.
 	int32_t y_pos = 0; ///< y coordinate.
 	int32_t z_pos = 0; ///< z coordinate.
-	Direction direction = Direction::Invalid; ///< facing
+	Direction direction = INVALID_DIR; ///< facing
 
 	Owner owner = INVALID_OWNER; ///< Which company owns the vehicle?
 	/**
@@ -325,11 +331,11 @@ public:
 		return 0;
 	}
 
-	Vehicle(VehicleID index, VehicleType type = VehicleType::Invalid);
+	Vehicle(VehicleType type = VEH_INVALID);
 
 	void PreDestructor();
 	/** We want to 'destruct' the right class. */
-	~Vehicle() override;
+	virtual ~Vehicle();
 
 	void BeginLoading();
 	void CancelReservation(StationID next, Station *st);
@@ -338,8 +344,8 @@ public:
 	GroundVehicleCache *GetGroundVehicleCache();
 	const GroundVehicleCache *GetGroundVehicleCache() const;
 
-	GroundVehicleFlags &GetGroundVehicleFlags();
-	const GroundVehicleFlags &GetGroundVehicleFlags() const;
+	uint16_t &GetGroundVehicleFlags();
+	const uint16_t &GetGroundVehicleFlags() const;
 
 	void DeleteUnreachedImplicitOrders();
 
@@ -362,54 +368,6 @@ public:
 	virtual void UpdateDeltaXY() {}
 
 	/**
-	 * Is this vehicle moving backwards?
-	 * @return \c true iff the vehicle is moving backwards.
-	 */
-	bool IsDrivingBackwards() const { return this->First()->vehicle_flags.Test(VehicleFlag::DrivingBackwards); }
-
-	/**
-	 * Is this vehicle the moving front of the vehicle chain?
-	 * @return \c true iff this vehicle is the moving front of the vehicle chain.
-	 */
-	bool IsMovingFront() const { return this->First()->IsPrimaryVehicle() && (this->IsDrivingBackwards() ? this->Next() : this->Previous()) == nullptr; }
-
-	/**
-	 * Get the moving front of the vehicle chain.
-	 * @return The vehicle which is at the front of the vehicle chain, relative to its current movement.
-	 */
-	Vehicle *GetMovingFront() const { return this->IsDrivingBackwards() ? this->Last() : this->First(); }
-
-	/**
-	 * Get the moving back of the vehicle chain.
-	 * @return The vehicle which is at the back of the vehicle chain, relative to its current movement.
-	 */
-	Vehicle *GetMovingBack() const { return this->IsDrivingBackwards() ? this->First() : this->Last(); }
-
-	/**
-	 * Get the next vehicle in the vehicle chain, relative to its current movement.
-	 * @return The next vehicle of the vehicle chain, relative to its current movement.
-	 */
-	Vehicle *GetMovingNext() const { return this->IsDrivingBackwards() ? this->Previous() : this->Next(); }
-
-	/**
-	 * Get the previous vehicle in the vehicle chain, relative to its current movement.
-	 * @return The previous vehicle of the vehicle chain, relative to its current movement.
-	 */
-	Vehicle *GetMovingPrev() const { return this->IsDrivingBackwards() ? this->Next() : this->Previous(); }
-
-	/**
-	 * Get the moving direction of this vehicle chain.
-	 * @return The direction that the vehicle chain is currently moving.
-	 */
-	Direction GetMovingDirection() const { return this->IsDrivingBackwards() ? ReverseDir(this->direction) : this->direction; }
-
-	/**
-	 * Set the movement direction of this vehicle chain.
-	 * @param d The direction to move.
-	 */
-	void SetMovingDirection(Direction d) { this->direction = this->IsDrivingBackwards() ? ReverseDir(d) : d; }
-
-	/**
 	 * Determines the effective direction-specific vehicle movement speed.
 	 *
 	 * This method belongs to the old vehicle movement method:
@@ -424,7 +382,7 @@ public:
 	 */
 	inline uint GetOldAdvanceSpeed(uint speed)
 	{
-		return IsDiagonalDirection(this->GetMovingDirection()) ? speed : speed * 3 / 4;
+		return (this->direction & 1) ? speed : speed * 3 / 4;
 	}
 
 	/**
@@ -453,15 +411,14 @@ public:
 	 */
 	inline uint GetAdvanceDistance()
 	{
-		return IsDiagonalDirection(this->GetMovingDirection()) ? TILE_AXIAL_DISTANCE : TILE_CORNER_DISTANCE * 2;
+		return (this->direction & 1) ? TILE_AXIAL_DISTANCE : TILE_CORNER_DISTANCE * 2;
 	}
 
 	/**
 	 * Sets the expense type associated to this vehicle type
 	 * @param income whether this is income or (running) expenses of the vehicle
-	 * @return The expense type.
 	 */
-	virtual ExpensesType GetExpenseType([[maybe_unused]] bool income) const { return ExpensesType::Other; }
+	virtual ExpensesType GetExpenseType([[maybe_unused]] bool income) const { return EXPENSES_OTHER; }
 
 	/**
 	 * Play the sound associated with leaving the station
@@ -471,7 +428,6 @@ public:
 
 	/**
 	 * Whether this is the primary vehicle in the chain.
-	 * @return \c true iff this considered the primary vehicle.
 	 */
 	virtual bool IsPrimaryVehicle() const { return false; }
 
@@ -480,13 +436,12 @@ public:
 	/**
 	 * Gets the sprite to show for the given direction
 	 * @param direction the direction the vehicle is facing
-	 * @param image_type Context where the image is being drawn.
 	 * @param[out] result Vehicle sprite sequence.
 	 */
 	virtual void GetImage([[maybe_unused]] Direction direction, [[maybe_unused]] EngineImageType image_type, [[maybe_unused]] VehicleSpriteSeq *result) const { result->Clear(); }
 
 	const GRFFile *GetGRF() const;
-	GrfID GetGRFID() const;
+	uint32_t GetGRFID() const;
 
 	/**
 	 * Invalidates cached NewGRF variables
@@ -514,7 +469,7 @@ public:
 	 */
 	[[debug_inline]] inline bool IsGroundVehicle() const
 	{
-		return this->type == VehicleType::Train || this->type == VehicleType::Road;
+		return this->type == VEH_TRAIN || this->type == VEH_ROAD;
 	}
 
 	/**
@@ -602,7 +557,7 @@ public:
 	 * in depots), returns 0xFF.
 	 * @return the trackdir of the vehicle
 	 */
-	virtual Trackdir GetVehicleTrackdir() const { return Trackdir::Invalid; }
+	virtual Trackdir GetVehicleTrackdir() const { return INVALID_TRACKDIR; }
 
 	/**
 	 * Gets the running cost of a vehicle  that can be sent into string parameters for string processing.
@@ -648,7 +603,23 @@ public:
 	 * Get the last vehicle of this vehicle chain.
 	 * @return the last vehicle of the chain.
 	 */
-	inline Vehicle *Last() const { return this->last; }
+	inline Vehicle *Last()
+	{
+		Vehicle *v = this;
+		while (v->Next() != nullptr) v = v->Next();
+		return v;
+	}
+
+	/**
+	 * Get the last vehicle of this vehicle chain.
+	 * @return the last vehicle of the chain.
+	 */
+	inline const Vehicle *Last() const
+	{
+		const Vehicle *v = this;
+		while (v->Next() != nullptr) v = v->Next();
+		return v;
+	}
 
 	/**
 	 * Get the vehicle at offset \a n of this vehicle chain.
@@ -741,7 +712,7 @@ public:
 
 	/**
 	 * Get the next station the vehicle will stop at.
-	 * @param next_station The next stations that we have already seen, and might be adding to.
+	 * @return ID of the next station the vehicle will stop at or StationID::Invalid().
 	 */
 	inline void GetNextStoppingStation(std::vector<StationID> &next_station) const
 	{
@@ -792,10 +763,6 @@ public:
 	 */
 	virtual TileIndex GetOrderStationLocation([[maybe_unused]] StationID station) { return INVALID_TILE; }
 
-	/**
-	 * Tile to use for economic calculations when moving cargo into or out of this vehicle.
-	 * @return The cargo (un)load tile.
-	 */
 	virtual TileIndex GetCargoTile() const { return this->tile; }
 
 	/**
@@ -805,10 +772,6 @@ public:
 	 */
 	virtual ClosestDepot FindClosestDepot() { return {}; }
 
-	/**
-	 * Set the destination of this vehicle.
-	 * @param tile The tile to go to.
-	 */
 	virtual void SetDestTile(TileIndex tile) { this->dest_tile = tile; }
 
 	CommandCost SendToDepot(DoCommandFlags flags, DepotCommandFlags command);
@@ -1055,95 +1018,85 @@ struct SpecializedVehicle : public Vehicle {
 
 	/**
 	 * Set vehicle type correctly
-	 * @param index The index into the vehicle pool.
 	 */
-	inline SpecializedVehicle(VehicleID index) : Vehicle(index, Type)
+	inline SpecializedVehicle() : Vehicle(Type)
 	{
 		this->sprite_cache.sprite_seq.count = 1;
 	}
-
-	/** @copydoc Vehicle::GetMovingFront() */
-	inline T *GetMovingFront() const { return static_cast<T *>(this->Vehicle::GetMovingFront()); }
-	/** @copydoc Vehicle::GetMovingBack() */
-	inline T *GetMovingBack() const { return static_cast<T *>(this->Vehicle::GetMovingBack()); }
-	/** @copydoc Vehicle::GetMovingNext() */
-	inline T *GetMovingNext() const { return static_cast<T *>(this->Vehicle::GetMovingNext()); }
-	/** @copydoc Vehicle::GetMovingPrev() */
-	inline T *GetMovingPrev() const { return static_cast<T *>(this->Vehicle::GetMovingPrev()); }
 
 	/**
 	 * Get the first vehicle in the chain
 	 * @return first vehicle in the chain
 	 */
-	inline T *First() const { return static_cast<T *>(this->Vehicle::First()); }
+	inline T *First() const { return (T *)this->Vehicle::First(); }
 
 	/**
 	 * Get the last vehicle in the chain
 	 * @return last vehicle in the chain
 	 */
-	inline T *Last() { return static_cast<T *>(this->Vehicle::Last()); }
+	inline T *Last() { return (T *)this->Vehicle::Last(); }
 
 	/**
 	 * Get the last vehicle in the chain
 	 * @return last vehicle in the chain
 	 */
-	inline const T *Last() const { return static_cast<const T *>(this->Vehicle::Last()); }
+	inline const T *Last() const { return (const T *)this->Vehicle::Last(); }
 
 	/**
 	 * Get next vehicle in the chain
 	 * @return next vehicle in the chain
 	 */
-	inline T *Next() const { return static_cast<T *>(this->Vehicle::Next()); }
+	inline T *Next() const { return (T *)this->Vehicle::Next(); }
 
 	/**
 	 * Get previous vehicle in the chain
 	 * @return previous vehicle in the chain
 	 */
-	inline T *Previous() const { return static_cast<T *>(this->Vehicle::Previous()); }
+	inline T *Previous() const { return (T *)this->Vehicle::Previous(); }
 
 	/**
 	 * Get the next part of an articulated engine.
 	 * @return Next part of the articulated engine.
 	 * @pre The vehicle is an articulated engine.
 	 */
-	inline T *GetNextArticulatedPart() { return static_cast<T *>(this->Vehicle::GetNextArticulatedPart()); }
+	inline T *GetNextArticulatedPart() { return (T *)this->Vehicle::GetNextArticulatedPart(); }
 
 	/**
 	 * Get the next part of an articulated engine.
 	 * @return Next part of the articulated engine.
 	 * @pre The vehicle is an articulated engine.
 	 */
-	inline T *GetNextArticulatedPart() const { return static_cast<T *>(this->Vehicle::GetNextArticulatedPart()); }
+	inline T *GetNextArticulatedPart() const { return (T *)this->Vehicle::GetNextArticulatedPart(); }
 
 	/**
 	 * Get the first part of an articulated engine.
 	 * @return First part of the engine.
 	 */
-	inline T *GetFirstEnginePart() { return static_cast<T *>(this->Vehicle::GetFirstEnginePart()); }
+	inline T *GetFirstEnginePart() { return (T *)this->Vehicle::GetFirstEnginePart(); }
 
 	/**
 	 * Get the first part of an articulated engine.
 	 * @return First part of the engine.
 	 */
-	inline const T *GetFirstEnginePart() const { return static_cast<const T *>(this->Vehicle::GetFirstEnginePart()); }
+	inline const T *GetFirstEnginePart() const { return (const T *)this->Vehicle::GetFirstEnginePart(); }
 
 	/**
 	 * Get the last part of an articulated engine.
 	 * @return Last part of the engine.
 	 */
-	inline T *GetLastEnginePart() { return static_cast<T *>(this->Vehicle::GetLastEnginePart()); }
+	inline T *GetLastEnginePart() { return (T *)this->Vehicle::GetLastEnginePart(); }
 
 	/**
 	 * Get the next real (non-articulated part) vehicle in the consist.
 	 * @return Next vehicle in the consist.
 	 */
-	inline T *GetNextVehicle() const { return static_cast<T *>(this->Vehicle::GetNextVehicle()); }
+	inline T *GetNextVehicle() const { return (T *)this->Vehicle::GetNextVehicle(); }
 
 	/**
 	 * Get the previous real (non-articulated part) vehicle in the consist.
 	 * @return Previous vehicle in the consist.
 	 */
-	inline T *GetPrevVehicle() const { return static_cast<T *>(this->Vehicle::GetPrevVehicle()); }
+	inline T *GetPrevVehicle() const { return (T *)this->Vehicle::GetPrevVehicle(); }
 
 	/**
 	 * Tests whether given index is a valid index for vehicle of this type
@@ -1157,45 +1110,20 @@ struct SpecializedVehicle : public Vehicle {
 
 	/**
 	 * Gets vehicle with given index
-	 * @param index The pool index to look for.
 	 * @return pointer to vehicle with given index cast to T *
 	 */
 	static inline T *Get(auto index)
 	{
-		return T::From(Vehicle::Get(index));
+		return (T *)Vehicle::Get(index);
 	}
 
 	/**
 	 * Returns vehicle if the index is a valid index for this vehicle type
-	 * @param index The pool index to look for.
 	 * @return pointer to vehicle with given index if it's a vehicle of this type
 	 */
 	static inline T *GetIfValid(auto index)
 	{
 		return IsValidID(index) ? Get(index) : nullptr;
-	}
-
-	/**
-	 * Creates a new T-object in the vehicle pool.
-	 * @param args The arguments to the constructor.
-	 * @return The created object.
-	 */
-	template <typename... Targs>
-	static inline T *Create(Targs &&... args)
-	{
-		return Vehicle::Create<T>(std::forward<Targs&&>(args)...);
-	}
-
-	/**
-	 * Creates a new T-object in the vehicle pool.
-	 * @param index The index allocate the object at.
-	 * @param args The arguments to the constructor.
-	 * @return The created object.
-	 */
-	template <typename... Targs>
-	static inline T *CreateAtIndex(VehicleID index, Targs &&... args)
-	{
-		return Vehicle::CreateAtIndex<T>(index, std::forward<Targs&&>(args)...);
 	}
 
 	/**
@@ -1206,7 +1134,7 @@ struct SpecializedVehicle : public Vehicle {
 	static inline T *From(Vehicle *v)
 	{
 		assert(v->type == Type);
-		return static_cast<T *>(v);
+		return (T *)v;
 	}
 
 	/**
@@ -1217,7 +1145,7 @@ struct SpecializedVehicle : public Vehicle {
 	static inline const T *From(const Vehicle *v)
 	{
 		assert(v->type == Type);
-		return static_cast<const T *>(v);
+		return (const T *)v;
 	}
 
 	/**
@@ -1234,7 +1162,7 @@ struct SpecializedVehicle : public Vehicle {
 
 		/* Explicitly choose method to call to prevent vtable dereference -
 		 * it gives ~3% runtime improvements in games with many vehicles */
-		if (update_delta) static_cast<T *>(this)->T::UpdateDeltaXY();
+		if (update_delta) ((T *)this)->T::UpdateDeltaXY();
 
 		/*
 		 * Only check for a new sprite sequence if the vehicle direction
@@ -1245,7 +1173,7 @@ struct SpecializedVehicle : public Vehicle {
 		if (this->direction != this->sprite_cache.last_direction || this->sprite_cache.is_viewport_candidate) {
 			VehicleSpriteSeq seq;
 
-			static_cast<T *>(this)->T::GetImage(this->direction, EngineImageType::OnMap, &seq);
+			((T*)this)->T::GetImage(this->direction, EIT_ON_MAP, &seq);
 			if (this->sprite_cache.sprite_seq != seq) {
 				sprite_has_changed = true;
 				this->sprite_cache.sprite_seq = seq;

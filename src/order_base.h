@@ -14,10 +14,11 @@
 #include "core/pool_type.hpp"
 #include "core/bitmath_func.hpp"
 #include "cargo_type.h"
+#include "depot_type.h"
 #include "station_type.h"
 #include "vehicle_type.h"
 #include "timer/timer_game_tick.h"
-#include "saveload/saveload_type.h"
+#include "saveload/saveload.h"
 
 using OrderListPool = Pool<OrderList, OrderListID, 128>;
 extern OrderListPool _orderlist_pool;
@@ -25,8 +26,7 @@ extern OrderListPool _orderlist_pool;
 template <typename, typename>
 class EndianBufferWriter;
 
-/**
- * If you change this, keep in mind that it is also saved in 2 other places:
+/* If you change this, keep in mind that it is saved on 3 places:
  * - Load_ORDR, all the global orders
  * - Vehicle -> current_order
  */
@@ -74,7 +74,7 @@ public:
 	void Free();
 
 	void MakeGoToStation(StationID destination);
-	void MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NonStop, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT);
+	void MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT);
 	void MakeGoToWaypoint(StationID destination);
 	void MakeLoading(bool ordered);
 	void MakeLeaveStation();
@@ -138,124 +138,46 @@ public:
 		return type == OrderLoadType::FullLoad || type == OrderLoadType::FullLoadAny;
 	}
 
-	/**
-	 * How must the consist be loaded?
-	 * @return The way to load the vehicle.
-	 */
+	/** How must the consist be loaded? */
 	inline OrderLoadType GetLoadType() const { return static_cast<OrderLoadType>(GB(this->flags, 4, 3)); }
-
-	/**
-	 * How must the consist be unloaded?
-	 * @return The way to unload the vehicle.
-	 */
+	/** How must the consist be unloaded? */
 	inline OrderUnloadType GetUnloadType() const { return static_cast<OrderUnloadType>(GB(this->flags, 0, 3)); }
-
-	/**
-	 * At which stations must we stop?
-	 * @return Which stations to stop at.
-	 */
+	/** At which stations must we stop? */
 	inline OrderNonStopFlags GetNonStopType() const { return static_cast<OrderNonStopFlags>(GB(this->type, 6, 2)); }
-
-	/**
-	 * Where must we stop at the platform?
-	 * @return Where at the platform to stop.
-	 */
+	/** Where must we stop at the platform? */
 	inline OrderStopLocation GetStopLocation() const { return static_cast<OrderStopLocation>(GB(this->type, 4, 2)); }
-
-	/**
-	 * What caused us going to the depot?
-	 * @return The reason to go to the depot.
-	 */
+	/** What caused us going to the depot? */
 	inline OrderDepotTypeFlags GetDepotOrderType() const { return static_cast<OrderDepotTypeFlags>(GB(this->flags, 0, 3)); }
-
-	/**
-	 * What are we going to do when in the depot.
-	 * @return What to do in the depot.
-	 */
+	/** What are we going to do when in the depot. */
 	inline OrderDepotActionFlags GetDepotActionType() const { return static_cast<OrderDepotActionFlags>(GB(this->flags, 3, 4)); }
-
-	/**
-	 * What variable do we have to compare?
-	 * @return The variable of the comparison.
-	 */
+	/** What variable do we have to compare? */
 	inline OrderConditionVariable GetConditionVariable() const { return static_cast<OrderConditionVariable>(GB(this->dest.value, 11, 5)); }
-
-	/**
-	 * What is the comparator to use?
-	 * @return The comparator for the comparison.
-	 */
+	/** What is the comparator to use? */
 	inline OrderConditionComparator GetConditionComparator() const { return static_cast<OrderConditionComparator>(GB(this->type, 5, 3)); }
-
-	/**
-	 * Get the order to skip to.
-	 * @return The sub-order to skip to.
-	 */
+	/** Get the order to skip to. */
 	inline VehicleOrderID GetConditionSkipToOrder() const { return this->flags; }
-
-	/**
-	 * Get the value to base the skip on.
-	 * @return The value to compare the variable against.
-	 */
+	/** Get the value to base the skip on. */
 	inline uint16_t GetConditionValue() const { return GB(this->dest.value, 0, 11); }
 
-	/**
-	 * Set how the consist must be loaded.
-	 * @param load_type The new load type, i.e. whether to load.
-	 */
+	/** Set how the consist must be loaded. */
 	inline void SetLoadType(OrderLoadType load_type) { SB(this->flags, 4, 3, to_underlying(load_type)); }
-
-	/**
-	 * Set how the consist must be unloaded.
-	 * @param unload_type The new unload type, i.e. whether to unload.
-	 */
+	/** Set how the consist must be unloaded. */
 	inline void SetUnloadType(OrderUnloadType unload_type) { SB(this->flags, 0, 3, to_underlying(unload_type)); }
-
-	/**
-	 * Set whether we must stop at stations or not.
-	 * @param non_stop_type The new non stop type, i.e. where to stop.
-	 */
+	/** Set whether we must stop at stations or not. */
 	inline void SetNonStopType(OrderNonStopFlags non_stop_type) { SB(this->type, 6, 2, non_stop_type.base()); }
-
-	/**
-	 * Set where we must stop at the platform.
-	 * @param stop_location The location to stop at.
-	 */
+	/** Set where we must stop at the platform. */
 	inline void SetStopLocation(OrderStopLocation stop_location) { SB(this->type, 4, 2, to_underlying(stop_location)); }
-
-	/**
-	 * Set the cause to go to the depot.
-	 * @param depot_order_type The reason to go to the depot.
-	 */
+	/** Set the cause to go to the depot. */
 	inline void SetDepotOrderType(OrderDepotTypeFlags depot_order_type) { SB(this->flags, 0, 3, depot_order_type.base()); }
-
-	/**
-	 * Set what we are going to do in the depot.
-	 * @param depot_service_type What to do in the depot.
-	 */
+	/** Set what we are going to do in the depot. */
 	inline void SetDepotActionType(OrderDepotActionFlags depot_service_type) { SB(this->flags, 3, 4, depot_service_type.base()); }
-
-	/**
-	 * Set variable we have to compare.
-	 * @param condition_variable The new variable to compare on.
-	 */
+	/** Set variable we have to compare. */
 	inline void SetConditionVariable(OrderConditionVariable condition_variable) { SB(this->dest.value, 11, 5, to_underlying(condition_variable)); }
-
-	/**
-	 * Set the comparator to use.
-	 * @param condition_comparator The new comparator to compare with.
-	 */
+	/** Set the comparator to use. */
 	inline void SetConditionComparator(OrderConditionComparator condition_comparator) { SB(this->type, 5, 3, to_underlying(condition_comparator)); }
-
-	/**
-	 * Get the order to skip to.
-	 * @param order_id The new order to skip to.
-	 */
+	/** Get the order to skip to. */
 	inline void SetConditionSkipToOrder(VehicleOrderID order_id) { this->flags = order_id; }
-
-	/**
-	 * Set the value to base the skip on.
-	 * @param value The new value to compare against.
-	 */
+	/** Set the value to base the skip on. */
 	inline void SetConditionValue(uint16_t value) { SB(this->dest.value, 0, 11, value); }
 
 	/* As conditional orders write their "skip to" order all over the flags, we cannot check the
@@ -263,58 +185,30 @@ public:
 	 * autofilled we can be sure that any non-zero values for their wait_time and travel_time are
 	 * explicitly set (but travel_time is actually unused for conditionals). */
 
-	/**
-	 * Does this order have an explicit wait time set?
-	 * @return \c true iff the wait time has been set.
-	 */
+	/** Does this order have an explicit wait time set? */
 	inline bool IsWaitTimetabled() const { return this->IsType(OT_CONDITIONAL) ? this->wait_time > 0 : HasBit(this->flags, 3); }
-
-	/**
-	 * Does this order have an explicit travel time set?
-	 * @return \c true iff the travel time has been set.
-	 */
+	/** Does this order have an explicit travel time set? */
 	inline bool IsTravelTimetabled() const { return this->IsType(OT_CONDITIONAL) ? this->travel_time > 0 : HasBit(this->flags, 7); }
 
-	/**
-	 * Get the time in ticks a vehicle should wait at the destination or 0 if it's not timetabled.
-	 * @return The wait time when explicitly timetabled, otherwise \c 0.
-	 */
+	/** Get the time in ticks a vehicle should wait at the destination or 0 if it's not timetabled. */
 	inline uint16_t GetTimetabledWait() const { return this->IsWaitTimetabled() ? this->wait_time : 0; }
-	/**
-	 * Get the time in ticks a vehicle should take to reach the destination or 0 if it's not timetabled.
-	 * @return The travel time when explicitly timetabled, otherwise \c 0.
-	 */
+	/** Get the time in ticks a vehicle should take to reach the destination or 0 if it's not timetabled. */
 	inline uint16_t GetTimetabledTravel() const { return this->IsTravelTimetabled() ? this->travel_time : 0; }
-
-	/**
-	 * Get the time in ticks a vehicle will probably wait at the destination (timetabled or not).
-	 * @return The raw wait time.
-	 */
+	/** Get the time in ticks a vehicle will probably wait at the destination (timetabled or not). */
 	inline uint16_t GetWaitTime() const { return this->wait_time; }
-
-	/**
-	 * Get the time in ticks a vehicle will probably take to reach the destination (timetabled or not).
-	 * @return The raw travel time.
-	 */
+	/** Get the time in ticks a vehicle will probably take to reach the destination (timetabled or not). */
 	inline uint16_t GetTravelTime() const { return this->travel_time; }
 
 	/**
-	 * Get the maximum speed in km-ish/h a vehicle is allowed to reach on the way to the
+	 * Get the maxmimum speed in km-ish/h a vehicle is allowed to reach on the way to the
 	 * destination.
 	 * @return maximum speed.
 	 */
 	inline uint16_t GetMaxSpeed() const { return this->max_speed; }
 
-	/**
-	 * Set if the wait time is explicitly timetabled (unless the order is conditional).
-	 * @param timetabled Whether the conditional order's wait time is explicitly timetabled.
-	 */
+	/** Set if the wait time is explicitly timetabled (unless the order is conditional). */
 	inline void SetWaitTimetabled(bool timetabled) { if (!this->IsType(OT_CONDITIONAL)) AssignBit(this->flags, 3, timetabled); }
-
-	/**
-	 * Set if the travel time is explicitly timetabled (unless the order is conditional).
-	 * @param timetabled Whether the conditional order's travel time is explicitly timetabled.
-	 */
+	/** Set if the travel time is explicitly timetabled (unless the order is conditional). */
 	inline void SetTravelTimetabled(bool timetabled) { if (!this->IsType(OT_CONDITIONAL)) AssignBit(this->flags, 7, timetabled); }
 
 	/**
@@ -330,7 +224,7 @@ public:
 	inline void SetTravelTime(uint16_t time) { this->travel_time = time; }
 
 	/**
-	 * Set the maximum speed in km-ish/h a vehicle is allowed to reach on the way to the
+	 * Set the maxmimum speed in km-ish/h a vehicle is allowed to reach on the way to the
 	 * destination.
 	 * @param speed Speed to be set.
 	 */
@@ -342,15 +236,12 @@ public:
 
 	TileIndex GetLocation(const Vehicle *v, bool airport = false) const;
 
-	/**
-	 * Checks if travel_time and wait_time apply to this order and if they are timetabled.
-	 * @return \c true iff the travel and wait time are timetabled whenever possible.
-	 */
+	/** Checks if travel_time and wait_time apply to this order and if they are timetabled. */
 	inline bool IsCompletelyTimetabled() const
 	{
 		if (!this->IsTravelTimetabled() && !this->IsType(OT_CONDITIONAL)) return false;
 		if (!this->IsWaitTimetabled() && this->IsType(OT_GOTO_STATION) &&
-				!this->GetNonStopType().Test(OrderNonStopFlag::GoVia)) {
+				!this->GetNonStopType().Test(OrderNonStopFlag::NoDestination)) {
 			return false;
 		}
 		return true;
@@ -362,6 +253,16 @@ public:
 	uint16_t MapOldOrder() const;
 	void ConvertFromOldSavegame();
 };
+
+/** Compatibility struct to allow saveload of pool-based orders. */
+struct OldOrderSaveLoadItem {
+	uint32_t index = 0; ///< This order's index (1-based).
+	uint32_t next = 0; ///< The next order index (1-based).
+	Order order{}; ///< The order data.
+};
+
+OldOrderSaveLoadItem *GetOldOrder(size_t pool_index);
+OldOrderSaveLoadItem &AllocateOldOrder(size_t pool_index);
 
 void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
 void DeleteOrder(Vehicle *v, VehicleOrderID sel_ord);
@@ -388,34 +289,33 @@ private:
 	TimerGameTick::Ticks total_duration{}; ///< NOSAVE: Total (timetabled or not) duration of the order list.
 
 public:
-	/**
-	 * Default constructor producing an invalid order list.
-	 * @param index index of the list within the order list pool
-	 */
-	OrderList(OrderListID index) : OrderListPool::PoolItem<&_orderlist_pool>(index) {}
+	/** Default constructor producing an invalid order list. */
+	OrderList() {}
 
 	/**
-	 * Create an order list with the order for the given vehicle.
-	 * @param index index of the list within the order list pool
-	 * @param order Rvalue reference to the order.
-	 * @param v any vehicle using this orderlist
+	 * Create an order list with the given order chain for the given vehicle.
+	 *  @param chain pointer to the first order of the order chain
+	 *  @param v any vehicle using this orderlist
 	 */
-	OrderList(OrderListID index, Order &&order, Vehicle *v) : OrderListPool::PoolItem<&_orderlist_pool>(index)
+	OrderList(Order &&order, Vehicle *v)
 	{
 		this->orders.emplace_back(std::move(order));
 		this->Initialize(v);
 	}
 
-	OrderList(OrderListID index, std::vector<Order> &&orders, Vehicle *v) : OrderListPool::PoolItem<&_orderlist_pool>(index)
+	OrderList(std::vector<Order> &&orders, Vehicle *v)
 	{
 		this->orders = std::move(orders);
 		this->Initialize(v);
 	}
 
-	OrderList(OrderListID index, Vehicle *v) : OrderListPool::PoolItem<&_orderlist_pool>(index)
+	OrderList(Vehicle *v)
 	{
 		this->Initialize(v);
 	}
+
+	/** Destructor. Invalidates OrderList for re-usage by the pool. */
+	~OrderList() {}
 
 	void Initialize(Vehicle *v);
 
@@ -456,7 +356,7 @@ public:
 	/**
 	 * Get the order after the given one or the first one, if the given one is the
 	 * last one.
-	 * @param cur Order to find the next one for.
+	 * @param curr Order to find the next one for.
 	 * @return Next order.
 	 */
 	inline VehicleOrderID GetNext(VehicleOrderID cur) const

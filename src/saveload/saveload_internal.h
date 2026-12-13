@@ -5,16 +5,15 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file saveload_internal.h Declaration of functions used in more save/load files. */
+/** @file saveload_internal.h Declaration of functions used in more save/load files */
 
 #ifndef SAVELOAD_INTERNAL_H
 #define SAVELOAD_INTERNAL_H
 
-#include "../autoreplace_type.h"
+#include "../company_manager_face.h"
 #include "../order_base.h"
 #include "../engine_type.h"
 #include "saveload.h"
-#include "saveload_oldpool.h"
 
 void InitializeOldNames();
 StringID RemapOldStringID(StringID s);
@@ -45,7 +44,7 @@ void ConvertOldMultiheadToNew();
 void ConnectMultiheadedTrains();
 
 void ResetTempEngineData();
-Engine *GetTempDataEngine(EngineID index, VehicleType type = VehicleType::Invalid, uint16_t local_id = 0);
+Engine *GetTempDataEngine(EngineID index);
 void CopyTempEngineData();
 
 extern int32_t _saved_scrollpos_x;
@@ -58,13 +57,5 @@ extern uint32_t _ttdp_version;
 CompanyManagerFace ConvertFromOldCompanyManagerFace(uint32_t face);
 
 Order UnpackOldOrder(uint16_t packed);
-
-/** Type for conversion of old order pool. */
-using OldOrderPool = OldSaveLoadPool<Order>;
-extern OldOrderPool _old_order_saveload_pool;
-
-/** Type for conversion of old engine renew pool. */
-using OldEngineRenewPool = OldSaveLoadPool<OldEngineRenew>;
-extern OldEngineRenewPool _old_engine_renew_saveload_pool;
 
 #endif /* SAVELOAD_INTERNAL_H */

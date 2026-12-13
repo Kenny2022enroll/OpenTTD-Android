@@ -5,7 +5,10 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_gamelist.cpp This file handles the GameList and the request to a server for data about the server. */
+/**
+ * @file network_gamelist.cpp This file handles the GameList
+ * Also, it handles the request to a server for data about the server
+ */
 
 #include "../stdafx.h"
 
@@ -83,10 +86,10 @@ void NetworkAfterNewGRFScan()
 		for (auto &c : item->info.grfconfig) {
 			assert(c->flags.Test(GRFConfigFlag::Copy));
 
-			const GRFConfig *f = FindGRFConfig(c->ident.grfid, FindGRFConfigMode::Exact, &c->ident.md5sum);
+			const GRFConfig *f = FindGRFConfig(c->ident.grfid, FGCM_EXACT, &c->ident.md5sum);
 			if (f == nullptr) {
 				/* Don't know the GRF (anymore), so mark game incompatible. */
-				c->status = GRFStatus::NotFound;
+				c->status = GCS_NOT_FOUND;
 
 				/* If we miss a file, we're obviously incompatible. */
 				item->info.compatible = false;
@@ -94,10 +97,10 @@ void NetworkAfterNewGRFScan()
 				c->filename = f->filename;
 				c->name = f->name;
 				c->info = f->info;
-				c->status = GRFStatus::Unknown;
+				c->status = GCS_UNKNOWN;
 			}
 		}
 	}
 
-	InvalidateWindowClassesData(WindowClass::Network);
+	InvalidateWindowClassesData(WC_NETWORK_WINDOW);
 }

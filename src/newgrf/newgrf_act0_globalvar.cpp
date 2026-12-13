@@ -9,7 +9,7 @@
 
 #include "../stdafx.h"
 #include "../debug.h"
-#include "../currency_func.h"
+#include "../currency.h"
 #include "../landscape.h"
 #include "../language.h"
 #include "../rev.h"
@@ -45,33 +45,33 @@ template <typename T, typename TGetTableFunc>
 static ChangeInfoResult LoadTranslationTable(uint first, uint last, ByteReader &buf, TGetTableFunc gettable, std::string_view name)
 {
 	if (first != 0) {
-		GrfMsg(Severity::Error, "LoadTranslationTable: {} translation table must start at zero", name);
-		return ChangeInfoResult::InvalidId;
+		GrfMsg(1, "LoadTranslationTable: {} translation table must start at zero", name);
+		return CIR_INVALID_ID;
 	}
 
 	std::vector<T> &translation_table = gettable(*_cur_gps.grffile);
 	translation_table.clear();
 	translation_table.reserve(last);
 	for (uint id = first; id < last; ++id) {
-		translation_table.push_back(buf.ReadLabel<T>());
+		translation_table.push_back(T(std::byteswap(buf.ReadDWord())));
 	}
 
 	GRFFile *grf_override = GetCurrentGRFOverride();
 	if (grf_override != nullptr) {
 		/* GRF override is present, copy the translation table to the overridden GRF as well. */
-		GrfMsg(Severity::Error, "LoadTranslationTable: Copying {} translation table to override GRFID {}", name, FormatArrayAsHex(grf_override->grfid));
+		GrfMsg(1, "LoadTranslationTable: Copying {} translation table to override GRFID {:08X}", name, std::byteswap(grf_override->grfid));
 		std::vector<T> &override_table = gettable(*grf_override);
 		override_table = translation_table;
 	}
 
-	return ChangeInfoResult::Success;
+	return CIR_SUCCESS;
 }
 
 static ChangeInfoResult LoadBadgeTranslationTable(uint first, uint last, ByteReader &buf, std::vector<BadgeID> &translation_table, std::string_view name)
 {
 	if (first != 0 && first != std::size(translation_table)) {
-		GrfMsg(Severity::Error, "LoadBadgeTranslationTable: {} translation table must start at zero or {}", name, std::size(translation_table));
-		return ChangeInfoResult::InvalidId;
+		GrfMsg(1, "LoadBadgeTranslationTable: {} translation table must start at zero or {}", name, std::size(translation_table));
+		return CIR_INVALID_ID;
 	}
 
 	if (first == 0) translation_table.clear();
@@ -81,7 +81,7 @@ static ChangeInfoResult LoadBadgeTranslationTable(uint first, uint last, ByteRea
 		translation_table.push_back(GetOrCreateBadge(label).index);
 	}
 
-	return ChangeInfoResult::Success;
+	return CIR_SUCCESS;
 }
 
 /**
@@ -131,23 +131,23 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 	}
 
 	/* Properties which are handled per item */
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 	for (uint id = first; id < last; ++id) {
 		switch (prop) {
 			case 0x08: { // Cost base factor
 				int factor = buf.ReadByte();
 
-				if (id < to_underlying(Price::End)) {
-					_cur_gps.grffile->price_base_multipliers[static_cast<Price>(id)] = std::min<int>(factor - 8, MAX_PRICE_MODIFIER);
+				if (id < PR_END) {
+					_cur_gps.grffile->price_base_multipliers[id] = std::min<int>(factor - 8, MAX_PRICE_MODIFIER);
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Price {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Price {} out of range, ignoring", id);
 				}
 				break;
 			}
 
 			case 0x0A: { // Currency display names
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
-				if (curidx < Currency::End) {
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
+				if (curidx < CURRENCY_END) {
 					AddStringForMapping(GRFStringID{buf.ReadWord()}, [curidx](StringID str) {
 						_currency_specs[curidx].name = str;
 						_currency_specs[curidx].code.clear();
@@ -159,78 +159,78 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 			}
 
 			case 0x0B: { // Currency multipliers
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
 				uint32_t rate = buf.ReadDWord();
 
-				if (curidx < Currency::End) {
+				if (curidx < CURRENCY_END) {
 					/* TTDPatch uses a multiple of 1000 for its conversion calculations,
 					 * which OTTD does not. For this reason, divide grf value by 1000,
 					 * to be compatible */
 					_currency_specs[curidx].rate = rate / 1000;
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Currency multipliers {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Currency multipliers {} out of range, ignoring", curidx);
 				}
 				break;
 			}
 
 			case 0x0C: { // Currency options
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
 				uint16_t options = buf.ReadWord();
 
-				if (curidx < Currency::End) {
+				if (curidx < CURRENCY_END) {
 					_currency_specs[curidx].separator.clear();
 					_currency_specs[curidx].separator.push_back(GB(options, 0, 8));
 					StrMakeValidInPlace(_currency_specs[curidx].separator);
 					/* By specifying only one bit, we prevent errors,
 					 * since newgrf specs said that only 0 and 1 can be set for symbol_pos */
-					_currency_specs[curidx].symbol_pos = HasBit(options, 8) ? CurrencySymbolPosition::Suffix : CurrencySymbolPosition::Prefix;
+					_currency_specs[curidx].symbol_pos = GB(options, 8, 1);
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Currency option {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Currency option {} out of range, ignoring", curidx);
 				}
 				break;
 			}
 
 			case 0x0D: { // Currency prefix symbol
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
 				std::string prefix = ReadDWordAsString(buf);
 
-				if (curidx < Currency::End) {
+				if (curidx < CURRENCY_END) {
 					_currency_specs[curidx].prefix = std::move(prefix);
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Currency symbol {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Currency symbol {} out of range, ignoring", curidx);
 				}
 				break;
 			}
 
 			case 0x0E: { // Currency suffix symbol
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
 				std::string suffix = ReadDWordAsString(buf);
 
-				if (curidx < Currency::End) {
+				if (curidx < CURRENCY_END) {
 					_currency_specs[curidx].suffix = std::move(suffix);
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Currency symbol {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Currency symbol {} out of range, ignoring", curidx);
 				}
 				break;
 			}
 
 			case 0x0F: { //  Euro introduction dates
-				Currency curidx = GetNewgrfCurrencyIdConverted(id);
+				uint curidx = GetNewgrfCurrencyIdConverted(id);
 				TimerGameCalendar::Year year_euro{buf.ReadWord()};
 
-				if (curidx < Currency::End) {
+				if (curidx < CURRENCY_END) {
 					_currency_specs[curidx].to_euro = year_euro;
 				} else {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Euro intro date {} out of range, ignoring", id);
+					GrfMsg(1, "GlobalVarChangeInfo: Euro intro date {} out of range, ignoring", curidx);
 				}
 				break;
 			}
 
 			case 0x10: // Snow line height table
 				if (last > 1 || IsSnowLineSet()) {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: The snowline can only be set once ({})", last);
+					GrfMsg(1, "GlobalVarChangeInfo: The snowline can only be set once ({})", last);
 				} else if (buf.Remaining() < SNOW_LINE_MONTHS * SNOW_LINE_DAYS) {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Not enough entries set in the snowline table ({})", buf.Remaining());
+					GrfMsg(1, "GlobalVarChangeInfo: Not enough entries set in the snowline table ({})", buf.Remaining());
 				} else {
 					auto snow_line = std::make_unique<SnowLine>();
 
@@ -266,10 +266,10 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 			case 0x13:   // Gender translation table
 			case 0x14:   // Case translation table
 			case 0x15: { // Plural form translation
-				GRFLanguage langid = static_cast<GRFLanguage>(id); // The current index, i.e. language.
-				const LanguageMetadata *lang = langid < GRFLanguage::End ? GetLanguage(langid) : nullptr;
+				uint curidx = id; // The current index, i.e. language.
+				const LanguageMetadata *lang = curidx < MAX_LANG ? GetLanguage(curidx) : nullptr;
 				if (lang == nullptr) {
-					GrfMsg(Severity::Error, "GlobalVarChangeInfo: Language {} is not known, ignoring", langid);
+					GrfMsg(1, "GlobalVarChangeInfo: Language {} is not known, ignoring", curidx);
 					/* Skip over the data. */
 					if (prop == 0x15) {
 						buf.ReadByte();
@@ -284,9 +284,9 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 				if (prop == 0x15) {
 					uint plural_form = buf.ReadByte();
 					if (plural_form >= LANGUAGE_MAX_PLURAL) {
-						GrfMsg(Severity::Error, "GlobalVarChanceInfo: Plural form {} is out of range, ignoring", plural_form);
+						GrfMsg(1, "GlobalVarChanceInfo: Plural form {} is out of range, ignoring", plural_form);
 					} else {
-						_cur_gps.grffile->language_map[langid].plural_form = plural_form;
+						_cur_gps.grffile->language_map[curidx].plural_form = plural_form;
 					}
 					break;
 				}
@@ -307,16 +307,16 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 					if (prop == 0x13) {
 						map.openttd_id = lang->GetGenderIndex(name);
 						if (map.openttd_id >= MAX_NUM_GENDERS) {
-							GrfMsg(Severity::Error, "GlobalVarChangeInfo: Gender name {} is not known, ignoring", StrMakeValid(name));
+							GrfMsg(1, "GlobalVarChangeInfo: Gender name {} is not known, ignoring", StrMakeValid(name));
 						} else {
-							_cur_gps.grffile->language_map[langid].gender_map.push_back(map);
+							_cur_gps.grffile->language_map[curidx].gender_map.push_back(map);
 						}
 					} else {
 						map.openttd_id = lang->GetCaseIndex(name);
 						if (map.openttd_id >= MAX_NUM_CASES) {
-							GrfMsg(Severity::Error, "GlobalVarChangeInfo: Case name {} is not known, ignoring", StrMakeValid(name));
+							GrfMsg(1, "GlobalVarChangeInfo: Case name {} is not known, ignoring", StrMakeValid(name));
 						} else {
-							_cur_gps.grffile->language_map[langid].case_map.push_back(map);
+							_cur_gps.grffile->language_map[curidx].case_map.push_back(map);
 						}
 					}
 					newgrf_id = buf.ReadByte();
@@ -325,7 +325,7 @@ static ChangeInfoResult GlobalVarChangeInfo(uint first, uint last, int prop, Byt
 			}
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -359,7 +359,7 @@ static ChangeInfoResult GlobalVarReserveInfo(uint first, uint last, int prop, By
 	}
 
 	/* Properties which are handled per item */
-	ChangeInfoResult ret = ChangeInfoResult::Success;
+	ChangeInfoResult ret = CIR_SUCCESS;
 
 	for (uint id = first; id < last; ++id) {
 		switch (prop) {
@@ -385,8 +385,8 @@ static ChangeInfoResult GlobalVarReserveInfo(uint first, uint last, int prop, By
 				break;
 
 			case 0x11: { // GRF match for engine allocation
-				GrfID s = buf.ReadLabel<GrfID>();
-				GrfID t = buf.ReadLabel<GrfID>();
+				uint32_t s = buf.ReadDWord();
+				uint32_t t = buf.ReadDWord();
 				SetNewGRFOverride(s, t);
 				break;
 			}
@@ -399,7 +399,7 @@ static ChangeInfoResult GlobalVarReserveInfo(uint first, uint last, int prop, By
 				break;
 
 			default:
-				ret = ChangeInfoResult::Unknown;
+				ret = CIR_UNKNOWN;
 				break;
 		}
 	}
@@ -442,7 +442,7 @@ bool GetGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 			return true;
 
 		case 0x06: // road traffic side, bit 4 clear=left, set=right
-			*value = to_underlying(_settings_game.vehicle.road_side) << 4;
+			*value = _settings_game.vehicle.road_side << 4;
 			return true;
 
 		case 0x09: // date fraction
@@ -488,7 +488,7 @@ bool GetGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 			return true;
 
 		case 0x12: // Game mode
-			*value = to_underlying(_game_mode);
+			*value = _game_mode;
 			return true;
 
 		/* case 0x13: // Tile refresh offset to left    not implemented */
@@ -553,7 +553,5 @@ bool GetGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 	}
 }
 
-/** @copydoc GrfChangeInfoHandler::Reserve */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::GlobalVar>::Reserve(uint first, uint last, int prop, ByteReader &buf) { return GlobalVarReserveInfo(first, last, prop, buf); }
-/** @copydoc GrfChangeInfoHandler::Activation */
-template <> ChangeInfoResult GrfChangeInfoHandler<GrfSpecFeature::GlobalVar>::Activation(uint first, uint last, int prop, ByteReader &buf) { return GlobalVarChangeInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve(uint first, uint last, int prop, ByteReader &buf) { return GlobalVarReserveInfo(first, last, prop, buf); }
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_GLOBALVAR>::Activation(uint first, uint last, int prop, ByteReader &buf) { return GlobalVarChangeInfo(first, last, prop, buf); }

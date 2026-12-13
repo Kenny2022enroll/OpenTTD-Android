@@ -11,22 +11,19 @@
 #define HASHTABLE_HPP
 
 template <class TItem>
-struct HashTableSlot {
-	typedef typename TItem::Key Key; ///< Make Titem::Key a property of HashTable.
+struct HashTableSlot
+{
+	typedef typename TItem::Key Key; // make Titem::Key a property of HashTable
 
 	TItem *first_item = nullptr;
 
-	/** Clears the slot by simple forgetting its items. */
+	/** hash table slot helper - clears the slot by simple forgetting its items */
 	inline void Clear()
 	{
 		this->first_item = nullptr;
 	}
 
-	/**
-	 * Linear search for item with given key through the given blob.
-	 * @param key The key to find.
-	 * @return The found item, or \c nullptr.
-	 */
+	/** hash table slot helper - linear search for item with given key through the given blob - const version */
 	inline const TItem *Find(const Key &key) const
 	{
 		for (const TItem *item = this->first_item; item != nullptr; item = item->GetHashNext()) {
@@ -38,11 +35,7 @@ struct HashTableSlot {
 		return nullptr;
 	}
 
-	/**
-	 * Linear search for item with given key through the given blob.
-	 * @param key The key to find.
-	 * @return The found item, or \c nullptr.
-	 */
+	/** hash table slot helper - linear search for item with given key through the given blob - non-const version */
 	inline TItem *Find(const Key &key)
 	{
 		for (TItem *item = this->first_item; item != nullptr; item = item->GetHashNext()) {
@@ -54,10 +47,7 @@ struct HashTableSlot {
 		return nullptr;
 	}
 
-	/**
-	 * Add new item to the slot.
-	 * @param new_item The item to insert.
-	 */
+	/** hash table slot helper - add new item to the slot */
 	inline void Attach(TItem &new_item)
 	{
 		assert(new_item.GetHashNext() == nullptr);
@@ -65,11 +55,7 @@ struct HashTableSlot {
 		this->first_item = &new_item;
 	}
 
-	/**
-	 * Remove item from a slot.
-	 * @param item_to_remove The item to remove.
-	 * @return \c true iff the item could be removed.
-	 */
+	/** hash table slot helper - remove item from a slot */
 	inline bool Detach(TItem &item_to_remove)
 	{
 		if (this->first_item == &item_to_remove) {
@@ -91,11 +77,7 @@ struct HashTableSlot {
 		return true;
 	}
 
-	/**
-	 * Remove and return item from a slot.
-	 * @param key The key to search for.
-	 * @return The removed item, or \c nullptr when nothing was removed.
-	 */
+	/** hash table slot helper - remove and return item from a slot */
 	inline TItem *Detach(const Key &key)
 	{
 		/* do we have any items? */
@@ -148,25 +130,21 @@ struct HashTableSlot {
 template <class Titem, int Thash_bits_>
 class HashTable {
 public:
-	typedef typename Titem::Key Tkey; ///< Make Titem::Key a property of HashTable.
-	static constexpr int HASH_BITS = Thash_bits_; ///< Publish num of hash bits.
-	static constexpr int CAPACITY = 1 << HASH_BITS; ///< And num of slots 2^bits.
+	typedef typename Titem::Key Tkey; // make Titem::Key a property of HashTable
+	static constexpr int HASH_BITS = Thash_bits_; // publish num of hash bits
+	static constexpr int CAPACITY = 1 << HASH_BITS; // and num of slots 2^bits
 
 protected:
 	/**
 	 * each slot contains pointer to the first item in the list,
 	 *  Titem contains pointer to the next item - GetHashNext(), SetHashNext()
 	 */
-	using Slot = HashTableSlot<Titem>;
+	typedef HashTableSlot<Titem> Slot;
 
-	Slot slots[CAPACITY]; ///< Data storage (array of blobs).
-	int number_of_items = 0; ///< Item counter.
+	Slot slots[CAPACITY]; // here we store our data (array of blobs)
+	int number_of_items = 0; // item counter
 
-	/**
-	 * Return hash for the given key modulo number of slots.
-	 * @param key The key to consider.
-	 * @return The hash of the key.
-	 */
+	/** static helper - return hash for the given key modulo number of slots */
 	static inline int CalcHash(const Tkey &key)
 	{
 		uint32_t hash = key.CalcHash();
@@ -176,38 +154,27 @@ protected:
 		return hash;
 	}
 
-	/**
-	 * Return hash for the given item modulo number of slots.
-	 * @param item The item to consider.
-	 * @return The hash of its key.
-	 */
+	/** static helper - return hash for the given item modulo number of slots */
 	static inline int CalcHash(const Titem &item)
 	{
 		return CalcHash(item.GetKey());
 	}
 
 public:
-	/**
-	 * Get the number of elements.
-	 * @return The item count.
-	 */
+	/** item count */
 	inline int Count() const
 	{
 		return this->number_of_items;
 	}
 
-	/** Clear all items. */
+	/** simple clear - forget all items - used by CSegmentCostCacheT.Flush() */
 	inline void Clear()
 	{
 		for (int i = 0; i < CAPACITY; i++) this->slots[i].Clear();
 		this->number_of_items = 0;
 	}
 
-	/**
-	 * Try to find an item by key.
-	 * @param key The key to find.
-	 * @return The found item, or \c nullptr.
-	 */
+	/** const item search */
 	const Titem *Find(const Tkey &key) const
 	{
 		int hash = CalcHash(key);
@@ -216,11 +183,7 @@ public:
 		return item;
 	}
 
-	/**
-	 * Try to find an item by key.
-	 * @param key The key to find.
-	 * @return The found item, or \c nullptr.
-	 */
+	/** non-const item search */
 	Titem *Find(const Tkey &key)
 	{
 		int hash = CalcHash(key);
@@ -229,11 +192,7 @@ public:
 		return item;
 	}
 
-	/**
-	 * Remove an item by key if found.
-	 * @param key The key to search for.
-	 * @return The popped element, or \c nullptr.
-	 */
+	/** non-const item search & optional removal (if found) */
 	Titem *TryPop(const Tkey &key)
 	{
 		int hash = CalcHash(key);
@@ -245,11 +204,7 @@ public:
 		return item;
 	}
 
-	/**
-	 * Remove an item by key that must exist.
-	 * @param key The key to search for.
-	 * @return The popped element; never \c nullptr.
-	 */
+	/** non-const item search & removal */
 	Titem &Pop(const Tkey &key)
 	{
 		Titem *item = TryPop(key);
@@ -257,11 +212,7 @@ public:
 		return *item;
 	}
 
-	/**
-	 * Remove an item if found.
-	 * @param item The item to remove.
-	 * @return \c true iff the item existed.
-	 */
+	/** non-const item search & optional removal (if found) */
 	bool TryPop(Titem &item)
 	{
 		const Tkey &key = item.GetKey();
@@ -274,20 +225,14 @@ public:
 		return ret;
 	}
 
-	/**
-	 * Remove an item that must exist.
-	 * @param item The item to remove.
-	 */
+	/** non-const item search & removal */
 	void Pop(Titem &item)
 	{
 		[[maybe_unused]] bool ret = TryPop(item);
 		assert(ret);
 	}
 
-	/**
-	 * Add an item that may not exist.
-	 * @param new_item The item to add.
-	 */
+	/** add one item - copy it from the given item */
 	void Push(Titem &new_item)
 	{
 		int hash = CalcHash(new_item);

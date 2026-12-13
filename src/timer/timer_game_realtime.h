@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file timer_game_realtime.h Definition of the real time game-timer. */
+/** @file timer_game_realtime.h Definition of the real time game-timer */
 
 #ifndef TIMER_GAME_REALTIME_H
 #define TIMER_GAME_REALTIME_H
@@ -16,9 +16,9 @@
  * Timer that represents real time for game-related purposes.
  *
  * For pausing, there are several modes:
- * - Continue to tick during pause (Trigger::Always).
- * - Stop ticking when paused (Trigger::Unpaused).
- * - Only tick when unpaused or when there was a Command executed recently (recently: since last autosave) (Trigger::Autosave).
+ * - Continue to tick during pause (PeriodFlags::ALWAYS).
+ * - Stop ticking when paused (PeriodFlags::UNPAUSED).
+ * - Only tick when unpaused or when there was a Command executed recently (recently: since last autosave) (PeriodFlags::AUTOSAVE).
  *
  * @note The lowest possible interval is 1ms, although realistic the lowest
  * interval is 27ms. This timer is only updated when the game-thread makes
@@ -27,38 +27,27 @@
  */
 class TimerGameRealtime {
 public:
-	/** When is the timer supposed to be run. */
-	enum class Trigger : uint8_t {
-		Always, ///< Always run, even when paused.
-		Unpaused, ///< Only run when not paused.
-		Autosave, ///< Only run when not paused or there was a Command executed recently.
+	enum PeriodFlags : uint8_t {
+		ALWAYS, ///< Always run, even when paused.
+		UNPAUSED, ///< Only run when not paused.
+		AUTOSAVE, ///< Only run when not paused or there was a Command executed recently.
 	};
 
 	struct TPeriod {
 		std::chrono::milliseconds period;
-		Trigger trigger;
+		PeriodFlags flag;
 
-		TPeriod(std::chrono::milliseconds period, Trigger trigger) : period(period), trigger(trigger) {}
+		TPeriod(std::chrono::milliseconds period, PeriodFlags flag) : period(period), flag(flag) {}
 
-		/**
-		 * Compare with another instance of this class.
-		 * @param other The other instance.
-		 * @return The std::strong_ordering of the comparison.
-		 */
-		constexpr auto operator<=>(const TPeriod &other) const noexcept
+		bool operator < (const TPeriod &other) const
 		{
-			if (this->trigger != other.trigger) return this->trigger <=> other.trigger;
-			return this->period <=> other.period;
+			if (this->flag != other.flag) return this->flag < other.flag;
+			return this->period < other.period;
 		}
 
-		/**
-		 * Compare with another instance of this class.
-		 * @param other The other instance.
-		 * @return \c true iff the other instance matches this value.
-		 */
-		constexpr bool operator==(const TPeriod &other) const noexcept
+		bool operator == (const TPeriod &other) const
 		{
-			return this->trigger == other.trigger && this->period == other.period;
+			return this->flag == other.flag && this->period == other.period;
 		}
 	};
 	using TElapsed = std::chrono::milliseconds;

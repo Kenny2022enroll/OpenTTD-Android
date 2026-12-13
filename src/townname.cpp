@@ -13,6 +13,8 @@
 #include "town.h"
 #include "strings_func.h"
 #include "core/random_func.hpp"
+#include "genworld.h"
+#include "gfx_layout.h"
 #include "strings_internal.h"
 
 #include "table/townname.h"
@@ -28,9 +30,9 @@ TownNameParams::TownNameParams(const Town *t) :
 		grfid(t->townnamegrfid), // by default, use supplied data
 		type(t->townnametype)
 {
-	if (!t->townnamegrfid.Empty() && GetGRFTownName(t->townnamegrfid) == nullptr) {
+	if (t->townnamegrfid != 0 && GetGRFTownName(t->townnamegrfid) == nullptr) {
 		/* Fallback to the first built in town name (English). */
-		this->grfid = {};
+		this->grfid = 0;
 		this->type = SPECSTR_TOWNNAME_START;
 		return;
 	}
@@ -45,9 +47,9 @@ TownNameParams::TownNameParams(const Town *t) :
  */
 static void GetTownName(StringBuilder &builder, const TownNameParams *par, uint32_t townnameparts)
 {
-	if (par->grfid.Empty()) {
+	if (par->grfid == 0) {
 		auto tmp_params = MakeParameters(townnameparts);
-		GetStringWithArgs(builder, static_cast<StringID>(par->type), tmp_params);
+		GetStringWithArgs(builder, par->type, tmp_params);
 		return;
 	}
 

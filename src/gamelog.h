@@ -5,43 +5,41 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file gamelog.h Functions to be called to log fundamental changes to the game. */
+/** @file gamelog.h Functions to be called to log fundamental changes to the game */
 
 #ifndef GAMELOG_H
 #define GAMELOG_H
 
-#include "debug_type.h"
 #include "newgrf_config.h"
-#include "newgrf_type.h"
 
 /** The actions we log. */
-enum class GamelogActionType : uint8_t {
-	Start, ///< Game created.
-	Load, ///< Game loaded.
-	GRF, ///< GRF changed.
-	Cheat, ///< Cheat was used.
-	Setting, ///< Setting changed.
-	GRFBug, ///< GRF bug was triggered.
-	Emergency, ///< Emergency savegame.
-	End, ///< End marker.
-	None = 0xFF, ///< No logging active; in savegames, end of list.
+enum GamelogActionType : uint8_t {
+	GLAT_START,        ///< Game created
+	GLAT_LOAD,         ///< Game loaded
+	GLAT_GRF,          ///< GRF changed
+	GLAT_CHEAT,        ///< Cheat was used
+	GLAT_SETTING,      ///< Setting changed
+	GLAT_GRFBUG,       ///< GRF bug was triggered
+	GLAT_EMERGENCY,    ///< Emergency savegame
+	GLAT_END,          ///< So we know how many GLATs are there
+	GLAT_NONE  = 0xFF, ///< No logging active; in savegames, end of list
 };
 
 /** Type of logged change */
-enum class GamelogChangeType : uint8_t {
-	Mode, ///< Scenario editor x Game, different landscape.
-	Revision, ///< Changed game revision string.
-	OldVer, ///< Loaded from savegame without logged data.
-	Setting, ///< Non-networksafe setting value changed.
-	GRFAdd, ///< Removed GRF.
-	GRFRem, ///< Added GRF.
-	GRFCompat, ///< Loading compatible GRF.
-	GRFParam, ///< GRF parameter changed.
-	GRFMove, ///< GRF order changed.
-	GRFBug, ///< GRF bug triggered.
-	Emergency, ///< Emergency savegame.
-	End, ///< End marker.
-	None = 0xFF, ///< In savegames, end of list.
+enum GamelogChangeType : uint8_t {
+	GLCT_MODE,        ///< Scenario editor x Game, different landscape
+	GLCT_REVISION,    ///< Changed game revision string
+	GLCT_OLDVER,      ///< Loaded from savegame without logged data
+	GLCT_SETTING,     ///< Non-networksafe setting value changed
+	GLCT_GRFADD,      ///< Removed GRF
+	GLCT_GRFREM,      ///< Added GRF
+	GLCT_GRFCOMPAT,   ///< Loading compatible GRF
+	GLCT_GRFPARAM,    ///< GRF parameter changed
+	GLCT_GRFMOVE,     ///< GRF order changed
+	GLCT_GRFBUG,      ///< GRF bug triggered
+	GLCT_EMERGENCY,   ///< Emergency savegame
+	GLCT_END,         ///< So we know how many GLCTs are there
+	GLCT_NONE = 0xFF, ///< In savegames, end of list
 };
 
 struct LoggedChange;
@@ -67,7 +65,7 @@ public:
 	void Reset();
 
 	void Print(std::function<void(const std::string &)> proc);
-	void PrintDebug(Severity severity);
+	void PrintDebug(int level);
 	void PrintConsole();
 
 	void Emergency();
@@ -80,13 +78,13 @@ public:
 
 	void GRFUpdate(const GRFConfigList &oldg, const GRFConfigList &newg);
 	void GRFAddList(const GRFConfigList &newg);
-	void GRFRemove(GrfID grfid);
+	void GRFRemove(uint32_t grfid);
 	void GRFAdd(const GRFConfig &newg);
-	void GRFBug(GrfID grfid, ::GRFBug bug, uint64_t data);
-	bool GRFBugReverse(GrfID grfid, uint16_t internal_id);
+	void GRFBug(uint32_t grfid, ::GRFBug bug, uint64_t data);
+	bool GRFBugReverse(uint32_t grfid, uint16_t internal_id);
 	void GRFCompatible(const GRFIdentifier &newg);
-	void GRFMove(GrfID grfid, int32_t offset);
-	void GRFParameters(GrfID grfid);
+	void GRFMove(uint32_t grfid, int32_t offset);
+	void GRFParameters(uint32_t grfid);
 
 	void TestRevision();
 	void TestMode();

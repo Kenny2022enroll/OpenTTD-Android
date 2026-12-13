@@ -36,32 +36,27 @@ static constexpr uint MAX_SNOWLINE_HEIGHT = (MAX_TILE_HEIGHT - 2); ///< Maximum 
 static constexpr uint DEF_SNOW_COVERAGE = 40;                      ///< Default snow coverage.
 static constexpr uint DEF_DESERT_COVERAGE = 50;                    ///< Default desert coverage.
 
-static constexpr size_t TILE_TYPE_BITS = 4; ///< How many bits in map array are dedicated for type of each tile.
 
 /**
  * The different types of tiles.
  *
  * Each tile belongs to one type, according whatever is build on it.
  *
- * @note A railway with a crossing street is marked as TileType::Road.
+ * @note A railway with a crossing street is marked as MP_ROAD.
  */
-enum class TileType : uint8_t {
-	Clear, ///< A tile without any structures, i.e. grass, rocks, farm fields etc.
-	Railway, ///< A tile with railway.
-	Road, ///< A tile with road and/or tram tracks.
-	House, ///< A house by a town.
-	Trees, ///< Tile with one or more trees.
-	Station, ///< A tile of a station or airport.
-	Water, ///< Water tile.
-	Void, ///< Invisible tiles at the SW and SE border.
-	Industry, ///< Part of an industry.
-	TunnelBridge, ///< Tunnel entry/exit and bridge heads.
-	Object, ///< Contains objects such as transmitters and owned land.
-	End, ///< End marker.
-	MaxSize = 1U << TILE_TYPE_BITS, ///< The maximum possible number of tile types to be stored in map.
+enum TileType : uint8_t {
+	MP_CLEAR,               ///< A tile without any structures, i.e. grass, rocks, farm fields etc.
+	MP_RAILWAY,             ///< A railway
+	MP_ROAD,                ///< A tile with road (or tram tracks)
+	MP_HOUSE,               ///< A house by a town
+	MP_TREES,               ///< Tile got trees
+	MP_STATION,             ///< A tile of a station
+	MP_WATER,               ///< Water tile
+	MP_VOID,                ///< Invisible tiles at the SW and SE border
+	MP_INDUSTRY,            ///< Part of an industry
+	MP_TUNNELBRIDGE,        ///< Tunnel entry/exit and bridge heads
+	MP_OBJECT,              ///< Contains objects such as transmitters and owned land
 };
-
-static_assert(TileType::End <= TileType::MaxSize);
 
 /**
  * Additional infos of a tile on a tropic game.
@@ -69,19 +64,19 @@ static_assert(TileType::End <= TileType::MaxSize);
  * The tropiczone is not modified during gameplay. It mainly affects tree growth. (desert tiles are visible though)
  *
  * In randomly generated maps:
- *  TropicZone::Desert: Generated everywhere, if there is neither water nor mountains (TileHeight >= 4) in a certain distance from the tile.
- *  TropicZone::Rainforest: Generated everywhere, if there is no desert in a certain distance from the tile.
- *  TropicZone::Normal: Everywhere else, i.e. between desert and rainforest and on sea (if you clear the water).
+ *  TROPICZONE_DESERT: Generated everywhere, if there is neither water nor mountains (TileHeight >= 4) in a certain distance from the tile.
+ *  TROPICZONE_RAINFOREST: Generated everywhere, if there is no desert in a certain distance from the tile.
+ *  TROPICZONE_NORMAL: Everywhere else, i.e. between desert and rainforest and on sea (if you clear the water).
  *
  * In scenarios:
- *  TropicZone::Normal: Default value.
- *  TropicZone::Desert: Placed manually.
- *  TropicZone::Rainforest: Placed if you plant certain rainforest-trees.
+ *  TROPICZONE_NORMAL: Default value.
+ *  TROPICZONE_DESERT: Placed manually.
+ *  TROPICZONE_RAINFOREST: Placed if you plant certain rainforest-trees.
  */
-enum class TropicZone : uint8_t {
-	Normal = 0, ///< Normal tropiczone
-	Desert = 1, ///< Tile is desert
-	Rainforest = 2, ///< Rainforest tile
+enum TropicZone : uint8_t {
+	TROPICZONE_NORMAL     = 0,      ///< Normal tropiczone
+	TROPICZONE_DESERT     = 1,      ///< Tile is desert
+	TROPICZONE_RAINFOREST = 2,      ///< Rainforest tile
 };
 
 /**
@@ -97,6 +92,6 @@ static_assert(sizeof(TileIndex) == 4);
 /**
  * The very nice invalid tile marker
  */
-constexpr TileIndex INVALID_TILE = TileIndex{ (uint32_t)-1 };
+inline constexpr TileIndex INVALID_TILE = TileIndex{ (uint32_t)-1 };
 
 #endif /* TILE_TYPE_H */

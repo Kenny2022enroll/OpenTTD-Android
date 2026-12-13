@@ -18,6 +18,7 @@
 #include "../../engine_func.h"
 #include "../../articulated_vehicles.h"
 #include "../../engine_cmd.h"
+#include "../../timer/timer_game_calendar.h"
 
 #include "table/strings.h"
 
@@ -66,7 +67,7 @@
 	if (!IsValidEngine(engine_id)) return false;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return false;
 
-	return ::GetUnionOfArticulatedRefitMasks(engine_id, true).Test(cargo_type);
+	return HasBit(::GetUnionOfArticulatedRefitMasks(engine_id, true), cargo_type);
 }
 
 /* static */ bool ScriptEngine::CanPullCargo(EngineID engine_id, CargoType cargo_type)
@@ -85,8 +86,8 @@
 
 	const Engine *e = ::Engine::Get(engine_id);
 	switch (e->type) {
-		case VehicleType::Road:
-		case VehicleType::Train: {
+		case VEH_ROAD:
+		case VEH_TRAIN: {
 			CargoArray capacities = GetCapacityOfArticulatedParts(engine_id);
 			for (uint &cap : capacities) {
 				if (cap != 0) return cap;
@@ -94,8 +95,8 @@
 			return -1;
 		}
 
-		case VehicleType::Ship:
-		case VehicleType::Aircraft:
+		case VEH_SHIP:
+		case VEH_AIRCRAFT:
 			return e->GetDisplayDefaultCapacity();
 
 		default: NOT_REACHED();
@@ -116,7 +117,7 @@
 
 	const Engine *e = ::Engine::Get(engine_id);
 	uint max_speed = e->GetDisplayMaxSpeed(); // km-ish/h
-	if (e->type == VehicleType::Aircraft) max_speed /= _settings_game.vehicle.plane_speed;
+	if (e->type == VEH_AIRCRAFT) max_speed /= _settings_game.vehicle.plane_speed;
 	return max_speed;
 }
 
@@ -180,10 +181,10 @@
 	if (!IsValidEngine(engine_id)) return ScriptVehicle::VT_INVALID;
 
 	switch (::Engine::Get(engine_id)->type) {
-		case VehicleType::Road:     return ScriptVehicle::VT_ROAD;
-		case VehicleType::Train:    return ScriptVehicle::VT_RAIL;
-		case VehicleType::Ship:     return ScriptVehicle::VT_WATER;
-		case VehicleType::Aircraft: return ScriptVehicle::VT_AIR;
+		case VEH_ROAD:     return ScriptVehicle::VT_ROAD;
+		case VEH_TRAIN:    return ScriptVehicle::VT_RAIL;
+		case VEH_SHIP:     return ScriptVehicle::VT_WATER;
+		case VEH_AIRCRAFT: return ScriptVehicle::VT_AIR;
 		default: NOT_REACHED();
 	}
 }
@@ -292,7 +293,7 @@
 	EnforcePrecondition(false, IsValidEngine(engine_id));
 	EnforcePrecondition(false, company != ScriptCompany::COMPANY_INVALID);
 
-	return ScriptObject::Command<Commands::EngineControl>::Do(engine_id, ScriptCompany::FromScriptCompanyID(company), true);
+	return ScriptObject::Command<CMD_ENGINE_CTRL>::Do(engine_id, ScriptCompany::FromScriptCompanyID(company), true);
 }
 
 /* static */ bool ScriptEngine::DisableForCompany(EngineID engine_id, ScriptCompany::CompanyID company)
@@ -303,5 +304,5 @@
 	EnforcePrecondition(false, IsValidEngine(engine_id));
 	EnforcePrecondition(false, company != ScriptCompany::COMPANY_INVALID);
 
-	return ScriptObject::Command<Commands::EngineControl>::Do(engine_id, ScriptCompany::FromScriptCompanyID(company), false);
+	return ScriptObject::Command<CMD_ENGINE_CTRL>::Do(engine_id, ScriptCompany::FromScriptCompanyID(company), false);
 }

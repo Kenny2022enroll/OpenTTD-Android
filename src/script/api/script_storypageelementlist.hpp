@@ -11,7 +11,8 @@
 #define SCRIPT_STORYPAGEELEMENTLIST_HPP
 
 #include "script_list.hpp"
-#include "../../story_type.h"
+#include "script_company.hpp"
+#include "script_story_page.hpp"
 
 /**
  * Create a list of all story page elements.
