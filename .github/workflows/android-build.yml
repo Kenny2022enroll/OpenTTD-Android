@@ -251,7 +251,7 @@ jobs:
           else
             gh release create "$CHANNEL" dist/*.apk dist/SHA256SUMS.txt \
               --repo "$GITHUB_REPOSITORY" \
-              --target "$build_sha" "${flags[@]}"
+              --target "$BUILD_SHA" "${flags[@]}"
           fi
           gh release upload "$CHANNEL" dist/*.apk dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --clobber
