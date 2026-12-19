@@ -397,6 +397,8 @@ namespace {
 
 constexpr float TOUCH_DRAG_THRESHOLD = 12.0f; ///< Base movement in pixels at 160 dpi before a gesture starts.
 constexpr float TOUCH_PINCH_STEP = 60.0f;     ///< Base pinch distance change in pixels at 160 dpi per zoom step.
+constexpr Uint32 TOUCH_TAP_MAX_MS = 700;       ///< A longer hold on the map is not a tap click.
+constexpr int TOUCH_MAX_FINGERS = 10;          ///< Maximum number of simultaneous contacts to track.
 
 /** A finger that is currently on the screen. */
 struct TouchFinger {
@@ -407,11 +409,12 @@ struct TouchFinger {
 
 /** State of the gesture that is currently being performed. */
 struct TouchGesture {
-	TouchFinger fingers[2];
+	TouchFinger fingers[TOUCH_MAX_FINGERS];
 	int count = 0;
 
 	float tap_x = 0;  ///< Position of the first finger, used for a tap click.
 	float tap_y = 0;
+	Uint32 tap_started = 0;
 	float last_x = 0; ///< Last two-finger centroid while panning.
 	float last_y = 0;
 
@@ -510,6 +513,16 @@ void PushMouseClick(float x, float y, uint8_t button)
 	PushMouseButton(x, y, button, false);
 }
 
+void BeginWidgetDrag()
+{
+	if (_touch.button_down || _touch.start_on_viewport || _touch.multi) return;
+
+	PushMouseMotion(_touch.tap_x, _touch.tap_y);
+	PushMouseButton(_touch.tap_x, _touch.tap_y, SDL_BUTTON_LEFT, true);
+	_touch.button_down = true;
+	_touch.button = SDL_BUTTON_LEFT;
+}
+
 void ReleaseTouchButton()
 {
 	if (!_touch.button_down) return;
@@ -526,11 +539,14 @@ void CancelTouchGesture()
 
 void FinishTouchGesture()
 {
+	/* A widget already received its press and gets a matching release. Map
+	 * taps are synthesized only when the last finger goes up. */
+	const bool synthesize_click = !_touch.button_down && !_touch.multi && !_touch.tap_cancelled &&
+			(!_touch.start_on_viewport ||
+					!SDL_TICKS_PASSED(SDL_GetTicks(), _touch.tap_started + TOUCH_TAP_MAX_MS));
 	ReleaseTouchButton();
 
-	/* Only a stationary, single-finger tap is a left click. In particular,
-	 * lifting the last finger of a multi-finger gesture must not click. */
-	if (_touch.count == 0 && !_touch.multi && !_touch.tap_cancelled) {
+	if (_touch.count == 0 && synthesize_click) {
 		PushMouseClick(_touch.tap_x, _touch.tap_y, SDL_BUTTON_LEFT);
 	}
 
@@ -549,7 +565,7 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 
 	switch (ev.type) {
 		case SDL_FINGERDOWN: {
-			if (_touch.count >= 2) break;
+			if (_touch.count >= TOUCH_MAX_FINGERS) break;
 
 			const float x = ev.tfinger.x * scale_x;
 			const float y = ev.tfinger.y * scale_y;
@@ -557,6 +573,7 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 				_touch = TouchGesture{};
 				_touch.tap_x = x;
 				_touch.tap_y = y;
+				_touch.tap_started = SDL_GetTicks();
 				_touch.last_x = x;
 				_touch.last_y = y;
 				_touch.dpi_scale = GetTouchDpiScale(window);
@@ -568,17 +585,31 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 			_touch.fingers[_touch.count].y = y;
 			++_touch.count;
 
-			if (_touch.count == 2) {
+			if (_touch.count == 1) {
+				/* Widgets need the press immediately for hold-to-repeat. */
+				BeginWidgetDrag();
+			} else if (_touch.count == 2) {
 				/* Do not carry a widget drag into a two-finger map gesture. */
 				ReleaseTouchButton();
 				_touch.multi = true;
-				_touch.multi_on_viewport = _touch.start_on_viewport && IsTouchOnViewport(x, y);
-				_touch.multi_x = (x + _touch.fingers[0].x) / 2;
-				_touch.multi_y = (y + _touch.fingers[0].y) / 2;
-				_touch.last_x = _touch.multi_x;
-				_touch.last_y = _touch.multi_y;
-				_touch.pinch_start_distance = std::hypot(x - _touch.fingers[0].x, y - _touch.fingers[0].y);
+				const float cx = (_touch.fingers[0].x + _touch.fingers[1].x) / 2;
+				const float cy = (_touch.fingers[0].y + _touch.fingers[1].y) / 2;
+				_touch.multi_on_viewport = IsTouchOnViewport(cx, cy);
+				_touch.multi_x = cx;
+				_touch.multi_y = cy;
+				_touch.last_x = cx;
+				_touch.last_y = cy;
+				_touch.pinch_start_distance = std::hypot(_touch.fingers[1].x - _touch.fingers[0].x, _touch.fingers[1].y - _touch.fingers[0].y);
 				_touch.pinch_distance = _touch.pinch_start_distance;
+				_touch.pinch_remainder = 0;
+			} else {
+				/* Three or more contacts cancel navigation until all fingers
+				 * are lifted; none of them may become a synthetic tap. */
+				ReleaseTouchButton();
+				_touch.multi = true;
+				_touch.multi_on_viewport = false;
+				_touch.multi_pan = false;
+				_touch.pinching = false;
 				_touch.pinch_remainder = 0;
 			}
 			break;
@@ -606,61 +637,69 @@ void HandleTouchEvent(SDL_Window *window, const SDL_Event &ev)
 				if (dx * dx + dy * dy >= drag_threshold * drag_threshold) {
 					_touch.tap_cancelled = true;
 
-					/* Keep ordinary dragging for sliders, scrollbars and other
-					 * widgets. Single-finger map dragging is intentionally off. */
-					if (!_touch.start_on_viewport && !_touch.multi) {
-						if (!_touch.button_down) {
-							PushMouseMotion(_touch.tap_x, _touch.tap_y);
-							PushMouseButton(_touch.tap_x, _touch.tap_y, SDL_BUTTON_LEFT, true);
-							_touch.button_down = true;
-							_touch.button = SDL_BUTTON_LEFT;
-						}
-						PushMouseMotion(x, y);
-					}
+					/* Widget presses start on finger-down; map dragging is
+					 * intentionally unavailable for a single finger. */
+					if (_touch.button_down) PushMouseMotion(x, y);
 				}
 				_touch.last_x = x;
 				_touch.last_y = y;
-			} else if (_touch.count >= 2 && _touch.multi_on_viewport) {
+			} else if (_touch.count >= 2) {
 				const TouchFinger &a = _touch.fingers[0];
 				const TouchFinger &b = _touch.fingers[1];
 				const float cx = (a.x + b.x) / 2;
 				const float cy = (a.y + b.y) / 2;
-				const float pan_distance = std::hypot(cx - _touch.multi_x, cy - _touch.multi_y);
-				const float distance = std::hypot(b.x - a.x, b.y - a.y);
-				const float pinch_distance = std::abs(distance - _touch.pinch_start_distance);
+				const bool over_viewport = IsTouchOnViewport(cx, cy);
 
-				/* Choose one dominant gesture. Otherwise a right-button pan
-				 * and wheel zoom compete in the same OpenTTD event dispatch. */
-				if (!_touch.multi_pan && !_touch.pinching) {
-					const float pinch_threshold = drag_threshold * 2.0f;
-					if (pinch_distance >= pinch_threshold && pinch_distance > pan_distance) {
-						_touch.pinching = true;
-						_touch.pinch_distance = distance;
-						_touch.pinch_remainder = 0;
-					} else if (pan_distance >= drag_threshold && pan_distance >= pinch_distance * 0.75f) {
-						_touch.multi_pan = true;
-						_touch.button = SDL_BUTTON_RIGHT;
+				/* Cancel any ongoing navigation when the gesture moves off
+				 * the map, so UI taps are not dragged by stale pans. */
+				if (_touch.multi_pan && !over_viewport) {
+					ReleaseTouchButton();
+					_touch.multi_pan = false;
+					_touch.pinching = false;
+					_touch.pinch_remainder = 0;
+				}
+				_touch.multi_on_viewport = over_viewport;
+
+				if (_touch.multi_on_viewport) {
+					const float pan_distance = std::hypot(cx - _touch.multi_x, cy - _touch.multi_y);
+					const float distance = std::hypot(b.x - a.x, b.y - a.y);
+					const float pinch_distance = std::abs(distance - _touch.pinch_start_distance);
+
+					/* Choose one dominant gesture. Otherwise a right-button pan
+					 * and wheel zoom compete in the same OpenTTD event dispatch. */
+					if (!_touch.multi_pan && !_touch.pinching) {
+						const float pinch_threshold = drag_threshold * 2.0f;
+						if (pinch_distance >= pinch_threshold && pinch_distance > pan_distance) {
+							_touch.pinching = true;
+							_touch.pinch_distance = distance;
+							_touch.pinch_remainder = 0;
+						} else if (pan_distance >= drag_threshold && pan_distance >= pinch_distance * 0.75f) {
+							_touch.multi_pan = true;
+							_touch.button = SDL_BUTTON_RIGHT;
+							PushMouseMotion(cx, cy);
+							PushMouseButton(cx, cy, _touch.button, true);
+							_touch.button_down = true;
+						}
+					}
+
+					if (_touch.multi_pan) {
 						PushMouseMotion(cx, cy);
-						PushMouseButton(cx, cy, _touch.button, true);
-						_touch.button_down = true;
+					} else if (_touch.pinching) {
+						const float pinch_step = TOUCH_PINCH_STEP * _touch.dpi_scale;
+						_touch.pinch_remainder += distance - _touch.pinch_distance;
+						_touch.pinch_distance = distance;
+						while (_touch.pinch_remainder >= pinch_step) {
+							PushMouseWheel(cx, cy, 1.0f);
+							_touch.pinch_remainder -= pinch_step;
+						}
+						while (_touch.pinch_remainder <= -pinch_step) {
+							PushMouseWheel(cx, cy, -1.0f);
+							_touch.pinch_remainder += pinch_step;
+						}
 					}
 				}
-
-				if (_touch.multi_pan) {
-					PushMouseMotion(cx, cy);
-				} else if (_touch.pinching) {
-					const float pinch_step = TOUCH_PINCH_STEP * _touch.dpi_scale;
-					_touch.pinch_remainder += distance - _touch.pinch_distance;
-					_touch.pinch_distance = distance;
-					while (_touch.pinch_remainder >= pinch_step) {
-						PushMouseWheel(cx, cy, 1.0f);
-						_touch.pinch_remainder -= pinch_step;
-					}
-					while (_touch.pinch_remainder <= -pinch_step) {
-						PushMouseWheel(cx, cy, -1.0f);
-						_touch.pinch_remainder += pinch_step;
-					}
-				}
+				_touch.multi_x = cx;
+				_touch.multi_y = cy;
 				_touch.last_x = cx;
 				_touch.last_y = cy;
 			}

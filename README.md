@@ -1,208 +1,146 @@
-# OpenTTD
+<div align="center">
+  <img src="media/openttd.256.png" width="140" height="140" alt="OpenTTD logo">
+  <h1>OpenTTD Android</h1>
+  <p><b>Play OpenTTD 15.3 on Android — touch-first controls, physical mouse support, and multiplayer with official desktop servers.</b></p>
 
-## Table of contents
+  [![Android build](https://github.com/Kenny2022enroll/OpenTTD-Android/actions/workflows/android-build.yml/badge.svg?branch=main)](https://github.com/Kenny2022enroll/OpenTTD-Android/actions/workflows/android-build.yml)
+  [![Stable release](https://img.shields.io/github/v/release/Kenny2022enroll/OpenTTD-Android?label=stable&color=brightgreen)](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/latest)
+  [![Nightly](https://img.shields.io/badge/nightly-daily-blue?logo=github)](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/tag/nightly)
+  [![License: GPL v2](https://img.shields.io/badge/license-GPLv2-blue.svg)](COPYING.md)
+  [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
+  [![ABI](https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20x86__64-6f42c1)](#requirements)
+  [![Stars](https://img.shields.io/github/stars/Kenny2022enroll/OpenTTD-Android?style=social)](https://github.com/Kenny2022enroll/OpenTTD-Android/stargazers)
+</div>
 
-- 1.0) [About](#10-about)
-    - 1.1) [Downloading OpenTTD](#11-downloading-openttd)
-    - 1.2) [OpenTTD gameplay manual](#12-openttd-gameplay-manual)
-    - 1.3) [Supported platforms](#13-supported-platforms)
-    - 1.4) [Installing and running OpenTTD](#14-installing-and-running-openttd)
-    - 1.5) [Add-on content / mods](#15-add-on-content--mods)
-    - 1.6) [OpenTTD directories](#16-openttd-directories)
-    - 1.7) [Compiling OpenTTD](#17-compiling-openttd)
-- 2.0) [Contact and community](#20-contact-and-community)
-    - 2.1) [Multiplayer games](#21-multiplayer-games)
-    - 2.2) [Contributing to OpenTTD](#22-contributing-to-openttd)
-    - 2.3) [Reporting bugs](#23-reporting-bugs)
-    - 2.4) [Translating](#24-translating)
-- 3.0) [Licensing](#30-licensing)
-- 4.0) [Credits](#40-credits)
+---
 
-## 1.0) About
+**English** | [简体中文](#简体中文)
 
-OpenTTD is a transport simulation game based upon the popular game Transport Tycoon Deluxe, written by Chris Sawyer.
-It attempts to mimic the original game as closely as possible while extending it with new features.
+An **unofficial Android port of [OpenTTD](https://www.openttd.org/) 15.3** — the open-source transport simulation game based on *Transport Tycoon Deluxe*. It is a full OpenTTD build for Android, not a clone or a web wrapper: build railways, roads, airports and harbours, run companies and join multiplayer games with desktop players.
 
-OpenTTD is licensed under the GNU General Public License version 2.0, but includes some 3rd party software under different licenses.
-See the section ["Licensing"](#30-licensing) below for details.
+> This project is not affiliated with or endorsed by the OpenTTD team. Please report Android-port issues in [this repository's Issues](https://github.com/Kenny2022enroll/OpenTTD-Android/issues), not upstream.
 
-## 1.1) Downloading OpenTTD
+## Download
 
-OpenTTD can be downloaded from the [official OpenTTD website](https://www.openttd.org/).
+| Channel | Build from | Updated | Download |
+| --- | --- | --- | --- |
+| **Stable** (recommended) | `main` | Weekly, Mondays 04:00 UTC | [Latest stable release](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/latest) |
+| **Nightly** (newest features) | `android-15.3` | Daily, 03:00 UTC | [Nightly release](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/tag/nightly) |
+| **CI artifacts** | every push | on every build | [GitHub Actions](https://github.com/Kenny2022enroll/OpenTTD-Android/actions/workflows/android-build.yml) |
+
+Each release contains an APK and `SHA256SUMS.txt` for verification. Tagged releases (`v*`) are also built by the same Android workflow.
 
-Both 'stable' and 'nightly' versions are available for download:
+### Requirements
 
-- most people should choose the 'stable' version, as this has been more extensively tested
-- the 'nightly' version includes the latest changes and features, but may sometimes be less reliable
+- **Android 7.0+** (API 24; targetSdk 36)
+- **arm64-v8a** (modern phones/tablets) or **x86_64** (emulators) — both ABIs are included in the APK
+- About 41 MB of storage
+- APK is **debug-signed** and distributed directly; install it by enabling "Install unknown apps" for your browser/file manager
 
-OpenTTD is also available for free on [Steam](https://store.steampowered.com/app/1536610/OpenTTD/), [GOG.com](https://www.gog.com/game/openttd), and the [Microsoft Store](https://www.microsoft.com/p/openttd-official/9ncjg5rvrr1c). On some platforms OpenTTD will be available via your OS package manager or a similar service.
+## Features
 
-## 1.2) OpenTTD gameplay manual
+- **Real OpenTTD 15.3** — full gameplay, NewGRF/add-on support and savegame compatibility from the OpenTTD codebase
+- **Official-server multiplayer** — reports client revision `15.3` and can join OpenTTD 15.3 servers on macOS, Linux and Windows; supports lzma-compressed network maps
+- **Ready to play** — bundles the free OpenGFX graphics and OpenTTD UI fonts; no manual base-set copy needed
+- **Touch-first controls** — designed for phones and tablets (see the gesture table below)
+- **Physical mouse support** — USB/Bluetooth mouse works with native SDL mouse behaviour; automatically switches between touch and mouse on connect/disconnect
+- **Two Android ABIs** — arm64-v8a and x86_64 packaged in one APK
+- **GitHub Actions builds** — reproducible release workflow with pinned SDL2/FreeType/liblzma versions
 
-OpenTTD has a [community-maintained wiki](https://wiki.openttd.org/), including a gameplay manual and tips.
+## Touch controls
 
-## 1.3) Supported platforms
+| Gesture | Action |
+| --- | --- |
+| Single-finger tap | Left click (menus, buttons and the map) |
+| Touch a widget | Sends mouse-button-down immediately; hold scrollbar arrows to repeat and drag sliders/scrollbars |
+| Single-finger drag on the map | Disabled by design — prevents accidental map panning |
+| Two-finger drag | Pan the map (synthesised right-button drag) |
+| Two-finger pinch | Zoom the map in/out |
+| Third finger | Cancels the current multi-touch gesture; no stray click is produced |
+| Long press on the map (> 700 ms) | Released without generating a click |
+| Two-finger tap | Does not generate a right click |
+| USB / Bluetooth mouse | Original SDL mouse handling; touch-to-mouse synthesis is disabled while a mouse is active |
 
-OpenTTD has been ported to several platforms and operating systems.
+When a physical mouse is connected, Android's touch-to-mouse event synthesis is turned off and the original SDL mouse path is used. Disconnecting the mouse returns to touch gesture mode and clears any held buttons. If Android does not report the device immediately, the first real mouse event also switches modes.
 
-The currently supported platforms are:
+## Multiplayer
 
-- Linux (SDL (OpenGL and non-OpenGL))
-- macOS (universal) (Cocoa)
-- Windows (Win32 GDI / OpenGL)
+- OpenTTD checks the game revision before joining. This port deliberately reports **15.3** so it matches official 15.3 desktop servers.
+- Use the in-game server list or connect directly to `host:port`.
+- On a fresh data directory the default player name is `Android Player` unless you set one.
+- Servers may compress maps with lzma; the Android build includes liblzma so those maps load correctly.
 
-Other platforms may also work (in particular various BSD systems), but we don't actively test or maintain these.
+## Compatibility and limitations
 
-### 1.3.1) Legacy support
+- **Experimental, debug-signed port** — not published on Google Play; expect occasional rough edges.
+- **Version 15.3 focused** — joining servers or loading content that requires a different revision is not supported.
+- **Graphics only out of the box** — OpenGFX graphics and fonts are bundled. Sound/music packs (OpenSFX/OpenMSX or original TTD data) are not included.
+- **32-bit ARM is not built** — only arm64-v8a and x86_64 are packaged.
+- **Mouse hot-plug** depends on Android reporting the input device; most USB/Bluetooth mice work, and the first real mouse event acts as a fallback.
+- Uninstalling the app removes its private data directory; back up saves if you switch between debug builds with different signing keys.
 
-Platforms, languages and compilers change.
-We'll keep support going on old platforms as long as someone is interested in supporting them, except where it means the project can't move forward to keep up with language and compiler features.
+## Build from source
 
-We guarantee that every revision of OpenTTD will be able to load savegames from every older revision (excepting where the savegame is corrupt).
-Please report a bug if you find a save that doesn't load.
+GitHub Actions is the primary and recommended build path: see [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml). A local build is optional.
 
-## 1.4) Installing and running OpenTTD
+Prerequisites used by CI:
 
-OpenTTD is usually straightforward to install, but for more help the wiki [includes an installation guide](https://wiki.openttd.org/en/Manual/Installation).
+- JDK 17
+- Android SDK platform 36, build-tools 36.0.0, NDK `28.2.13676358`
+- SDL2 `release-2.32.10`
+- FreeType, liblzma (versions pinned in the workflow)
 
-OpenTTD needs some additional graphics and sound files to run.
+```bash
+ANDROID_HOME=/path/to/android-sdk \
+JAVA_HOME=/path/to/jdk-17 \
+SDL2_SOURCE_DIR=/path/to/SDL \
+FREETYPE_SOURCE_DIR=/path/to/freetype \
+LIBLZMA_SOURCE_DIR=/path/to/xz \
+OPENTTD_ANDROID_ABI=both \
+./android/build-apk.sh
+```
 
-For some platforms these will be downloaded during the installation process if required.
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. The build script defaults to revision override `15.3` so the client can join official 15.3 servers.
 
-For some platforms, you will need to refer to [the installation guide](https://wiki.openttd.org/en/Manual/Installation).
+## 简体中文
 
-### 1.4.1) Free graphics and sound files
+**OpenTTD Android** 是开源交通模拟游戏 **OpenTTD 15.3** 的非官方 Android 移植版，完整支持修铁路、公路、机场和港口，可建设公司并与桌面端玩家联机。
 
-The free data files, split into OpenGFX for graphics, OpenSFX for sounds and
-OpenMSX for music can be found at:
+### 下载安装
 
-- [OpenGFX](https://www.openttd.org/downloads/opengfx-releases/latest)
-- [OpenSFX](https://www.openttd.org/downloads/opensfx-releases/latest)
-- [OpenMSX](https://www.openttd.org/downloads/openmsx-releases/latest)
+| 版本 | 来源分支 | 更新频率 | 下载 |
+| --- | --- | --- | --- |
+| **稳定版（推荐）** | `main` | 每周一 04:00 UTC | [最新稳定版](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/latest) |
+| **每日构建** | `android-15.3` | 每天 03:00 UTC | [nightly 版本](https://github.com/Kenny2022enroll/OpenTTD-Android/releases/tag/nightly) |
+| **CI 临时产物** | 每次推送 | 保留 14 天 | [GitHub Actions](https://github.com/Kenny2022enroll/OpenTTD-Android/actions/workflows/android-build.yml) |
 
-Please follow the readme of these packages about the installation procedure.
-The Windows installer can optionally download and install these packages.
+- 支持 **Android 7.0+**，同时包含 **arm64-v8a** 和 **x86_64** 两种架构。
+- 安装包为 debug 签名，首次安装需允许"安装未知应用"。
+- 已内置 OpenGFX 图形和字体，开箱即可运行；不包含 OpenSFX/OpenMSX 音效音乐包。
 
-### 1.4.2) Original Transport Tycoon Deluxe graphics and sound files
+### 操作方式
 
-If you want to play with the original Transport Tycoon Deluxe data files you have to copy the data files from the CD-ROM into the baseset/ directory.
-It does not matter whether you copy them from the DOS or Windows version of Transport Tycoon Deluxe.
-The Windows install can optionally copy these files.
+- **单指轻点**：左键点击（菜单、按钮、地图）。
+- **控件按住/拖动**：手指按下立即发送左键，可长按滚动条箭头、拖动滑块。
+- **双指拖动**：平移地图。
+- **双指捏合**：缩放地图。
+- **三指加入**：取消当前手势，不会产生误点击。
+- **地图长按超过 700 ms**：抬起时不触发点击。
+- **单指拖动地图**：有意禁用，避免误操作。
+- **实体鼠标**：接入 USB/蓝牙鼠标后自动切换为 SDL 原版鼠标操作，断开后恢复触控；双指轻点不会生成右键。
 
-You need to copy the following files:
-- sample.cat
-- trg1r.grf or TRG1.GRF
-- trgcr.grf or TRGC.GRF
-- trghr.grf or TRGH.GRF
-- trgir.grf or TRGI.GRF
-- trgtr.grf or TRGT.GRF
+### 联机与构建
 
-### 1.4.3) Original Transport Tycoon Deluxe music
+- 客户端版本号固定报告为 **15.3**，可加入官方 OpenTTD 15.3 桌面服务器；支持 lzma 压缩的联机地图。
+- 项目使用 GitHub Actions 自动构建和发布，无需本地编译；如需本地构建，可运行 [`android/build-apk.sh`](android/build-apk.sh)。
+- 使用的源码版本基于 OpenTTD 15.3，遵循 GPL v2 许可。
 
-If you want the Transport Tycoon Deluxe music, copy the appropriate files from the original game into the baseset folder.
-- TTD for Windows: All files in the gm/ folder (gm_tt00.gm up to gm_tt21.gm)
-- TTD for DOS: The GM.CAT file
-- Transport Tycoon Original: The GM.CAT file, but rename it to GM-TTO.CAT
+### 问题反馈
 
-## 1.5) Add-on content / mods
+Android 移植相关问题请在本仓库的 [Issues](https://github.com/Kenny2022enroll/OpenTTD-Android/issues) 反馈，并附上设备型号、Android 版本和复现步骤。上游 OpenTTD 团队不负责本移植版的问题。
 
-OpenTTD features multiple types of add-on content, which modify gameplay in different ways.
+## Credits and license
 
-Most types of add-on content can be downloaded within OpenTTD via the 'Check Online Content' button in the main menu.
+OpenTTD is licensed under the **GNU General Public License v2.0**; see [COPYING.md](COPYING.md), [CREDITS.md](CREDITS.md) and [the upstream OpenTTD repository](https://github.com/OpenTTD/OpenTTD). Bundled OpenGFX graphics are also distributed under the GPL. Third-party components (SDL2, FreeType, liblzma and others) retain their own licenses.
 
-Add-on content can also be installed manually, but that's more complicated; the [OpenTTD wiki](https://wiki.openttd.org/) may offer help with that, or the [OpenTTD directory structure guide](./docs/directory_structure.md).
-
-### 1.5.1) Social Integration
-
-OpenTTD has the ability to load plugins to integrate with Social Platforms like Steam, Discord, etc.
-
-To enable such integration, the plugin for the specific platform has to be downloaded and stored in the `social_integration` folder.
-
-See [OpenTTD's website](https://www.openttd.org), under Downloads, for what plugins are available.
-
-### 1.6) OpenTTD directories
-
-OpenTTD uses its own directory structure to store game data, add-on content etc.
-
-For more information, see the [directory structure guide](./docs/directory_structure.md).
-
-### 1.7) Compiling OpenTTD
-
-If you want to compile OpenTTD from source, instructions can be found in [COMPILING.md](./COMPILING.md).
-
-## 2.0) Contact and Community
-
-'Official' channels
-
-- [OpenTTD website](https://www.openttd.org)
-- [OpenTTD official Discord](https://discord.gg/openttd)
-- IRC chat using #openttd on irc.oftc.net [more info about our irc channel](https://wiki.openttd.org/en/Development/IRC%20channel)
-- [OpenTTD on Github](https://github.com/OpenTTD/) for code repositories and for reporting issues
-- [forum.openttd.org](https://forum.openttd.org/) - the primary community forum site for discussing OpenTTD and related games
-- [OpenTTD wiki](https://wiki.openttd.org/) community-maintained wiki, including topics like gameplay guide, detailed explanation of some game mechanics, how to use add-on content (mods) and much more
-
-'Unofficial' channels
-
-- the OpenTTD wiki has a [page listing OpenTTD communities](https://wiki.openttd.org/en/Community/Community) including some in languages other than English
-
-
-### 2.1) Multiplayer games
-
-You can play OpenTTD with others, either cooperatively or competitively.
-
-See the [multiplayer documentation](./docs/multiplayer.md) for more details.
-
-### 2.2) Contributing to OpenTTD
-
-We welcome contributors to OpenTTD.  More information for contributors can be found in [CONTRIBUTING.md](./CONTRIBUTING.md)
-
-### 2.3) Reporting bugs
-
-Good bug reports are very helpful.  We have a [guide to reporting bugs](./CONTRIBUTING.md#bug-reports) to help with this.
-
-Desyncs in multiplayer are complex to debug and report (some software development skils are required).
-Instructions can be found in [debugging and reporting desyncs](./docs/debugging_desyncs.md).
-
-### 2.4) Translating
-
-OpenTTD is translated into many languages.  Translations are added and updated via the [online translation tool](https://translator.openttd.org).
-
-## 3.0) Licensing
-
-OpenTTD is licensed under the GNU General Public License version 2.0.
-For the complete license text, see the file '[COPYING.md](./COPYING.md)'.
-This license applies to all files in this distribution, except as noted below.
-
-The squirrel implementation in `src/3rdparty/squirrel` is licensed under the Zlib license.
-See `src/3rdparty/squirrel/COPYRIGHT` for the complete license text.
-
-The md5 implementation in `src/3rdparty/md5` is licensed under the Zlib license.
-See the comments in the source files in `src/3rdparty/md5` for the complete license text.
-
-The fmt implementation in `src/3rdparty/fmt` is licensed under the MIT license.
-See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
-
-The nlohmann json implementation in `src/3rdparty/nlohmann` is licensed under the MIT license.
-See `src/3rdparty/nlohmann/LICENSE.MIT` for the complete license text.
-
-The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.
-See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
-
-The catch2 implementation in `src/3rdparty/catch2` is licensed under the Boost Software License, Version 1.0.
-See `src/3rdparty/catch2/LICENSE.txt` for the complete license text.
-
-The icu scriptrun implementation in `src/3rdparty/icu` is licensed under the Unicode license.
-See `src/3rdparty/icu/LICENSE` for the complete license text.
-
-The monocypher implementation in `src/3rdparty/monocypher` is licensed under the 2-clause BSD and CC-0 license.
-See `src/3rdparty/monocypher/LICENSE.md` for the complete license text.
-
-The OpenTTD Social Integration API in `src/3rdparty/openttd_social_integration_api` is licensed under the MIT license.
-See `src/3rdparty/openttd_social_integration_api/LICENSE` for the complete license text.
-
-The atomic datatype support detection in `cmake/3rdparty/llvm/CheckAtomic.cmake` is licensed under the Apache 2.0 license.
-See `cmake/3rdparty/llvm/LICENSE.txt` for the complete license text.
-
-## 4.0) Credits
-
-See [CREDITS.md](./CREDITS.md)
+*Transport Tycoon Deluxe* and related trademarks belong to their respective owners. This is an unofficial, community-made port.
